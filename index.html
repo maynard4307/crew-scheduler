@@ -165,9 +165,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.11.28-b";
+const APP_VERSION="2026.11.28-c";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.11.28-c",date:"Nov 28, 2026",added:["Copy jobs page: pick the day. It opens on tomorrow's jobs, with Today and Tomorrow buttons and a date box for any other day. It lists only the jobs on that day, including jobs that started earlier and run several days. Paste it here and that day goes straight to the Check the jobs list, with no second day question. To get this, paste the new script into your Copy jobs project and deploy a new version (Settings → Help → Copy all jobs at once)."]},
  {v:"2026.11.28-b",date:"Nov 28, 2026",added:["Copy jobs page: a small Google page that lists every job on the job calendar with all its details (address, PO/WO#, contacts) at once, so you don't have to click each job. Tap Copy all jobs there, then Paste from calendar here. One-time setup, about 5 minutes: Settings → Help → Copy all jobs at once."],fixed:["Paste from calendar now reads more of the calendar's wording: “(Day 2/5)” that Google adds to multi-day jobs, “(3F/AB)” (3 per truck), “Meeting @ yard name, street address” (the street address is used for the map), “Working: Various Locations” (kept as a note), “PO 3600053334” and “Contact on Site:”."]},
  {v:"2026.11.28-a",date:"Nov 28, 2026",added:["New 📋 Paste from calendar button on Today, step 1, for when the job calendar can't be exported. In Google Calendar switch to the Schedule view, select the days you need, copy and paste. The app reads the dates, report times and job titles, and a job that runs several days shows up on each of them.","For a job's street address, WO# and contacts, open the job in Google Calendar, copy its details box (title included) and paste it in the same box. “Meeting/Working @ …” becomes the job's address, so the map uses the real job site instead of just the town. WO#, On-Site Contact, Called in by and Bill to go into the job's calendar notes.","Before anything is saved, a Check the jobs list shows every job it read, with time, name, address, Trucks, Per truck, county, WO# and day 2 of 4 for multi-day jobs. Anything that looks off is in orange. Fix it, untick jobs you don't want, then tap Load.","“(3F)” at the end of a title (3 flaggers, lead included) now sets Per truck to 3, for pasted jobs and calendar files alike. Help → Paste from Google Calendar explains the steps."]},
  {v:"2026.11.17-b",date:"Nov 17, 2026",added:["Save backup file now keeps everything you've set up, not just workers and scheduling rules: every tick box and option in Settings (including the AI assistant and Type jobs in plain English choices), saved road drive times (so a new device doesn't have to look them up again), and the day you're scheduling (jobs, who's off, crews). When you restore it on a new device you're asked whether to load that day's jobs too. API keys are still never saved: paste them again on the new device.","Pack & save for support now has all of History (it had only the last 60 days), the saved road drive times, saved map spots, and the rest of this device's settings, with API keys left out."]},
@@ -710,11 +711,13 @@ function parseCalPaste(text,now=new Date()){
     if(new RegExp(`^${GC_WD.source}$`,"i").test(s)&&/^\d{1,2}$/.test(n)){L.push(s+" "+n);i++;continue}
     L.push(s)}
   const evs=[],byKey=new Map(),heads=[];
-  let curDay="",pendTime="",pendSpan=null,cur=null;
+  let curDay="",pendTime="",pendSpan=null,cur=null,forDay="";
   const next=i=>{for(let k=i+1;k<L.length;k++)if(L[k])return L[k];return ""};
   for(let i=0;i<L.length;i++){
     const s=L[i];if(!s)continue;
     if(/^\*+.*\*+$/.test(s)){heads.push(s);continue}
+    const fd=s.match(/^crew scheduler jobs for (.+)$/i);   // first line of the Copy jobs page: the day that was picked there
+    if(fd){forDay=gcDates(fd[1],now)[0]||"";continue}
     const dl=gcDateLine(s,now);
     if(dl){
       // the job's own date (details popup) only when job details follow it, or nothing does; otherwise a heading for what follows
@@ -765,12 +768,16 @@ function parseCalPaste(text,now=new Date()){
       const n=all.indexOf(d)+1;
       out.push({...base,day:d,multi:all.length>1&&n?`day ${n} of ${all.length}`:"",start:new Date(y,m-1,dd,c!=null?Math.floor(c/60):0,c!=null?c%60:0).toISOString()})}
   }
-  return {jobs:out,headings:heads.length};
+  return {jobs:out,headings:heads.length,forDay};
 }
 /* Paste box → (pick a day) → review list → load. Returns true when jobs were loaded. */
 async function importCalPaste(text){
   const r=parseCalPaste(text);let ps=r.jobs;
   if(!ps.length)return false;
+  if(r.forDay){   // text from the Copy jobs page: load the day picked there, no second day question
+    ps=ps.filter(p=>p.day===r.forDay);
+    if(!ps.length){toast("No jobs on that day in the pasted text");return null}
+  }
   const days=[...new Set(ps.map(p=>p.day).filter(Boolean))];
   if(days.length>1){const undated=ps.filter(p=>!p.day);const c=await pickDay(ps);if(!c)return null;ps=c.concat(undated.map(p=>({...p,day:c[0]?.day||""})))}
   const ok=await reviewPaste(ps);if(!ok)return null;
@@ -2092,14 +2099,14 @@ function rHelp(){
   <li>A <b>Check the jobs</b> list shows every job it read: report time, job name, town, Trucks and Per truck (<code>(3F)</code> in a title means 3 per truck, lead included). Anything in orange needs a look. Fix it, untick jobs you don't want, then tap <b>Load</b>.</li></ol>
   <p class="small muted"><b>Faster:</b> the Copy jobs page (next topic) gives you every job with its details in one copy. The Schedule view only shows titles. For a street address instead of just the town, open a job, select its details box from the title down to “Bill to”, copy it and paste it into the same box (before or after the Schedule text). The app picks up “Meeting/Working @ …” as the job's address, and the WO#, on-site contact, called-in-by and bill-to lines go into the job's calendar notes. Everything is read on this device; nothing is sent anywhere.</p></details>
   <details class="hsec" id="hCopyJobs"><summary>Copy all jobs at once (Copy jobs page, one-time setup)</summary>
-  <p class="small">A small Google Apps Script page that runs under your own Google account. You can already see the job calendar's details, so it can list every job for the next 7 days with its dates, address, PO/WO# and contacts. Nothing is made public: only you can open it.</p><ol class="help">
+  <p class="small">A small Google Apps Script page that runs under your own Google account. You can already see the job calendar's details, so it lists every job for the day you pick (it opens on tomorrow) with its dates, address, PO/WO# and contacts. Nothing is made public: only you can open it.</p><ol class="help">
   <li>On a computer, open <b>script.google.com</b> (signed in to the Google account that sees the job calendar) and click <b>New project</b>.</li>
   <li>Delete what's in the editor. Open <a href="https://github.com/maynard4307/crew-scheduler/blob/main/tools/copy-jobs.gs" target="_blank" rel="noopener">copy-jobs.gs</a>, click the <b>Copy raw file</b> button (two squares, top right of the code), paste it into the editor, and click 💾 <b>Save</b>. Name the project “Copy jobs”.</li>
   <li>Click <b>Deploy → New deployment</b>, click the ⚙ gear and choose <b>Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Only myself</b>, then <b>Deploy</b>.</li>
   <li>Click <b>Authorize access</b> and pick your account. Google shows “Google hasn't verified this app” because you wrote it yourself: click <b>Advanced → Go to Copy jobs (unsafe)</b> → <b>Allow</b>. It asks to see your calendars only.</li>
   <li>Copy the <b>Web app URL</b>, open it and bookmark it (on a phone, Add to Home Screen).</li></ol>
-  <p class="small"><b>Each night:</b> open the bookmark → <b>📋 Copy all jobs</b> → here, Today → <b>📋 Paste from calendar</b> → paste → <b>Read pasted jobs</b> → pick the day → check the jobs → Load.</p>
-  <p class="small muted">It finds the calendar named “PSG Fayetteville Job Calendar” (or any calendar with “job calendar” in its name). Add <code>?days=14</code> to the end of the bookmark to list 14 days. If the calendar is renamed, change <code>CAL_NAME</code> at the top of the script and use Deploy → Manage deployments → ✏ → New version.</p></details>
+  <p class="small"><b>Each night:</b> open the bookmark (it shows tomorrow; tap Today or pick a date to change it) → <b>📋 Copy all jobs</b> → here, Today → <b>📋 Paste from calendar</b> → paste → <b>Read pasted jobs</b> → check the jobs → Load.</p>
+  <p class="small muted">It finds the calendar named “PSG Fayetteville Job Calendar” (or any calendar with “job calendar” in its name). <b>Updating the script</b> (when a new version comes out): open the project at script.google.com, replace all the code with the new copy-jobs.gs, Save, then Deploy → Manage deployments → ✏ → Version: New version → Deploy. The bookmark stays the same. If the calendar is renamed, change <code>CAL_NAME</code> at the top of the script and use Deploy → Manage deployments → ✏ → New version.</p></details>
   <details class="hsec"><summary>Workers' home locations (one time)</summary>
   <p class="small">Add each worker with their home address and tap <b>Find from address</b>. It looks the address up on OpenStreetMap, which needs an internet connection. To add many at once, use <b>Import list</b> with a CSV that has the columns <code>Name, Address, Phone, Lead</code>; their locations are looked up automatically.</p>
   <p class="small">If a lookup lands in the wrong spot, long-press the house in Google Maps (phone) or right-click it (computer), copy the two numbers, and paste them into the worker's location box.</p></details>

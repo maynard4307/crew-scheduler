@@ -500,11 +500,19 @@ END:VCALENDAR`;
         {title:'7a-NCDOT Div. 8/Clint Jacobs Crew #2- Laurinburg, NC, Scotland Co. (3F)',start:at(d1,0),end:at(plus(4),0),allDay:true,description:'Meeting @ Scotland Co DOT County Maintenance Yard, 23161 Airbase Rd, Laurinburg, NC<br><br>Working: Various Locations<br>PO 3600053334',location:''},
         {title:'***Fayetteville Schedule***',start:at(d1,0),end:at(d1,0),allDay:true,description:'',location:''},
         {title:'Holiday party',start:at(d1,0),end:at(d1,0),allDay:true,description:'',location:''},
-        {title:'7a-Duke Energy/Jeff Buchanan-Sanford, NC, Lee Co.',start:at(d2,7),end:at(d2,15),allDay:false,description:'',location:'1 Main St, Sanford, NC'}],'x',fmt);
+        {title:'7a-Duke Energy/Jeff Buchanan-Sanford, NC, Lee Co.',start:at(d2,7),end:at(d2,15),allDay:false,description:'',location:'1 Main St, Sanford, NC'}],'x',fmt,fmt(d2,'x','EEE MMM d, yyyy'));
       r=await pC.evaluate(t=>parseCalPaste(t).jobs.map(j=>({day:j.day,name:j.name,addr:j.address,multi:j.multi,time:j.time})),gs);
       const cw=r.filter(j=>/Clint/.test(j.name)),du=r.find(j=>/Duke/.test(j.name));
       ok(cw.length===4&&cw[0].day===key(d1)&&cw[3].multi==='day 4 of 4'&&/^23161 Airbase/.test(cw[0].addr),'Copy jobs page text: multi-day job on every day with its street address',cw);
       ok(du&&du.day===key(d2)&&du.time==='7:00a'&&du.addr==='1 Main St, Sanford, NC'&&r.length===5,'Copy jobs page text: timed job, its Location, other events skipped',r);
+      ok(await pC.evaluate(t=>parseCalPaste(t).forDay,gs)===key(d2),'Copy jobs page text names the day picked there');
+      // pasting it loads that day straight to the review list (no day question), multi-day job included
+      await pC.evaluate(()=>{tonight.jobs=[];save("tonight");render()});
+      await pC.click('[data-act=togglePaste]');await pC.fill('#pasteTxt',gs);await pC.click('[data-act=pasteJobs]');
+      await pC.waitForSelector('.pvRow');
+      r=await pC.evaluate(()=>({pick:!!document.querySelector('#pkDay'),rows:[...document.querySelectorAll('.pvRow')].map(e=>e.innerText.replace(/\s+/g,' '))}));
+      ok(!r.pick&&r.rows.length===2&&r.rows.some(x=>/day 2 of 4/.test(x)),'Copy jobs text goes straight to the review for its day',r);
+      await pC.click('.modalbg [data-r=c]');
     }
     ok(pC.errs.length===0,'no script errors (calendar paste)',pC.errs);await pC.context().close();
   }
