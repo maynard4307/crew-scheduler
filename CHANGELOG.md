@@ -2,6 +2,14 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.11.28-a — Nov 28, 2026
+
+**New**
+- New 📋 Paste from calendar button on Today, step 1, for when the job calendar can't be exported. In Google Calendar switch to the Schedule view, select the days you need, copy and paste. The app reads the dates, report times and job titles, and a job that runs several days shows up on each of them.
+- For a job's street address, WO# and contacts, open the job in Google Calendar, copy its details box (title included) and paste it in the same box. “Meeting/Working @ …” becomes the job's address, so the map uses the real job site instead of just the town. WO#, On-Site Contact, Called in by and Bill to go into the job's calendar notes.
+- Before anything is saved, a Check the jobs list shows every job it read, with time, name, address, Trucks, Per truck, county, WO# and day 2 of 4 for multi-day jobs. Anything that looks off is in orange. Fix it, untick jobs you don't want, then tap Load.
+- “(3F)” at the end of a title (3 flaggers, lead included) now sets Per truck to 3, for pasted jobs and calendar files alike. Help → Paste from Google Calendar explains the steps.
+
 ## 2026.11.17-b — Nov 17, 2026
 
 **New**
