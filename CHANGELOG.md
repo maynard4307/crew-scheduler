@@ -2,6 +2,14 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.11.28-b — Nov 28, 2026
+
+**New**
+- Copy jobs page: a small Google page that lists every job on the job calendar with all its details (address, PO/WO#, contacts) at once, so you don't have to click each job. Tap Copy all jobs there, then Paste from calendar here. One-time setup, about 5 minutes: Settings → Help → Copy all jobs at once.
+
+**Fixed**
+- Paste from calendar now reads more of the calendar's wording: “(Day 2/5)” that Google adds to multi-day jobs, “(3F/AB)” (3 per truck), “Meeting @ yard name, street address” (the street address is used for the map), “Working: Various Locations” (kept as a note), “PO 3600053334” and “Contact on Site:”.
+
 ## 2026.11.28-a — Nov 28, 2026
 
 **New**
