@@ -165,9 +165,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.11.17-b";
+const APP_VERSION="2026.11.28-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.11.28-a",date:"Nov 28, 2026",added:["New 📋 Paste from calendar button on Today, step 1, for when the job calendar can't be exported. In Google Calendar switch to the Schedule view, select the days you need, copy and paste. The app reads the dates, report times and job titles, and a job that runs several days shows up on each of them.","For a job's street address, WO# and contacts, open the job in Google Calendar, copy its details box (title included) and paste it in the same box. “Meeting/Working @ …” becomes the job's address, so the map uses the real job site instead of just the town. WO#, On-Site Contact, Called in by and Bill to go into the job's calendar notes.","Before anything is saved, a Check the jobs list shows every job it read, with time, name, address, Trucks, Per truck, county, WO# and day 2 of 4 for multi-day jobs. Anything that looks off is in orange. Fix it, untick jobs you don't want, then tap Load.","“(3F)” at the end of a title (3 flaggers, lead included) now sets Per truck to 3, for pasted jobs and calendar files alike. Help → Paste from Google Calendar explains the steps."]},
  {v:"2026.11.17-b",date:"Nov 17, 2026",added:["Save backup file now keeps everything you've set up, not just workers and scheduling rules: every tick box and option in Settings (including the AI assistant and Type jobs in plain English choices), saved road drive times (so a new device doesn't have to look them up again), and the day you're scheduling (jobs, who's off, crews). When you restore it on a new device you're asked whether to load that day's jobs too. API keys are still never saved: paste them again on the new device.","Pack & save for support now has all of History (it had only the last 60 days), the saved road drive times, saved map spots, and the rest of this device's settings, with API keys left out."]},
  {v:"2026.11.17-a",date:"Nov 17, 2026",fixed:["When road drive times fail, the message now says the real reason. Before, it always said “Couldn't reach OpenRouteService… use the website version”, even on the website. Now it tells apart: the key in this browser isn't accepted or today's free limit is used up (with a link to Settings → Road drive times to test or re-paste the key), the device is offline, the service can't be reached, or you're on the shared Claude page. The Test button in Settings gives the same clearer answer."]},
  {v:"2026.11.16-b",date:"Nov 16, 2026",added:["After you take someone off a crew with ×, the message now has a second button: Keep off this job. Tap it and a rebuild won't put that person back on that job today. They can still go to another job.", "A job's “Don't send” names now each have a small × so you can allow that person on the job again.", "On a phone, Save backup file (and the History backup) now opens the Share sheet, so you can text or email the backup to yourself, AirDrop it, or Save to Files. On a computer it still downloads as before.", "The tool that opens .kmz map files and .zip files is now built into the app, so those open with no internet, and the app no longer loads any code from another website."],fixed:["If you close the Share sheet without saving the backup, the app no longer counts it as backed up."]},
@@ -525,10 +526,11 @@ function parseJobTitle(s){
 }
 /* Pull "2 trucks" / "3 man crew" style counts out of calendar text */
 const TRUCK_RE=/\(?\b(\d{1,2})\s*(?:x\s*)?(?:trucks?|tks?|tk's|units?)\b\)?|\(?\btrucks?\s*[:=#x]?\s*(\d{1,2})\b\)?/i;
-const PER_RE=/\(?\b(\d{1,2})\s*[- ]?(?:man|men|person|people|ppl|guys?)\b(?:\s*crews?|\s*per\s*truck)?\)?|\bcrew(?:\s*size)?\s*[:=]\s*(\d{1,2})\b/i;
+// "(3F)" = 3 flaggers, crew lead included (Justin, Nov 28, 2026)
+const PER_RE=/\(?\b(\d{1,2})\s*[- ]?(?:man|men|person|people|ppl|guys?|flag(?:g?ers?|men|man)?)\b(?:\s*crews?|\s*per\s*truck)?\)?|\bcrew(?:\s*size)?\s*[:=]\s*(\d{1,2})\b|\(\s*(\d{1,2})\s*F\s*\)/i;
 function countsFrom(text){
   const t=String(text||"");const a=t.match(TRUCK_RE),b=t.match(PER_RE);
-  return {trucks:a?+(a[1]||a[2]):null,per:b?+(b[1]||b[2]):null};
+  return {trucks:a?+(a[1]||a[2]):null,per:b?+(b[1]||b[2]||b[3]):null};
 }
 function stripCounts(place){
   return String(place||"").replace(TRUCK_RE,"").replace(PER_RE,"").replace(/\s*[-–,]\s*$/,"").replace(/^\s*[-–,]\s*/,"").replace(/\s{2,}/g," ").replace(/,\s*,/g,",").trim();
@@ -649,6 +651,164 @@ function parseICS(text){
 /* Plain pasted list of event titles, one per line */
 function parseTitleLines(text){
   return text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(s=>{const t=parseJobTitle(s);return t.header?{header:true,name:s}:{name:t.name,title:s,time:t.time,address:t.place,place:t.place,lat:null,lng:null,trucks:t.trucks,crew:t.per}});
+}
+/* ---------- text copied from Google Calendar (Schedule view and event details) ----------
+   The shared job calendar can't be exported, so the dispatcher copies the Schedule view (and, if wanted, an event's
+   details popup) and pastes it. The reader is forgiving: date headings in many shapes ("30 / NOV, MON", "Mon, Nov 30",
+   "Monday, November 30, 2026", "11/30"), time lines ("All day", "7am – 5pm"), job titles, and detail lines
+   ("Meeting/Working @ 103 Old Glendon Rd.", "WO# …", "On-Site Contact: …", "Bill to …").
+   The same title seen again (another day of the job, or its pasted details) is the same job: days and details merge.
+   A date line just before a title is a heading for what follows; a date line after a title with no title next
+   (the details popup) belongs to that title, and "November 30 – December 3, 2026" makes it a multi-day job. */
+const GC_MON="(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const GC_WD=/\b(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|sday|nesday|rsday|urday)?\b\.?/gi;
+const GC_TIME="\\d{1,2}(?::\\d{2})?\\s*(?:[ap]\\.?m?\\.?)?";
+const gcMonIdx=s=>["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(String(s).slice(0,3).toLowerCase());
+/* nearest year to today for a month/day with no year */
+function gcYear(m,d,now){let best=null,bd=1e15;for(const y of [now.getFullYear()-1,now.getFullYear(),now.getFullYear()+1]){const t=Math.abs(new Date(y,m,d)-now);if(t<bd){bd=t;best=y}}return best}
+function gcMk(y,m,d,now){if(m<0||m>11||d<1||d>31)return null;if(y==null)y=gcYear(m,d,now);else if(y<100)y+=2000;const dt=new Date(y,m,d);return dt.getMonth()===m?dayKey(dt):null}
+/* Every date in a piece of text, in order. A lone day number counts only with a weekday ("MON 30"). */
+function gcDates(s,now){
+  const out=[];const re=new RegExp(`\\b${GC_MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?|\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${GC_MON}(?:,?\\s+(\\d{4}))?|\\b(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2,4}))?\\b|\\b(\\d{4})-(\\d{2})-(\\d{2})\\b`,"gi");
+  let m;while((m=re.exec(s))){let k=null;
+    if(m[1])k=gcMk(m[3]?+m[3]:null,gcMonIdx(m[1]),+m[2],now);
+    else if(m[5])k=gcMk(m[6]?+m[6]:null,gcMonIdx(m[5]),+m[4],now);
+    else if(m[7])k=gcMk(m[9]?+m[9]:null,+m[7]-1,+m[8],now);
+    else if(m[10])k=gcMk(+m[10],+m[11]-1,+m[12],now);
+    if(k)out.push(k)}
+  if(!out.length){const wd=(s.match(GC_WD)||[])[0],n=s.replace(GC_WD,"").match(/^\W*(\d{1,2})\W*$/);
+    if(wd&&n){const want=["sun","mon","tue","wed","thu","fri","sat"].indexOf(wd.slice(0,3).toLowerCase());
+      for(let i=0;i<=60&&!out.length;i++)for(const sg of i?[1,-1]:[1]){const d=addDays(now,i*sg);if(d.getDate()===+n[1]&&d.getDay()===want){out.push(dayKey(d));break}}}}
+  return out;
+}
+/* A line that is only dates / weekdays / times / "All day" (a heading, the Schedule view time column, or the popup's date line) */
+function gcDateLine(s,now){
+  const ds=gcDates(s,now);if(!ds.length)return null;
+  const rest=s.replace(new RegExp(`\\b${GC_MON}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${GC_MON}(?:,?\\s+\\d{4})?|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b`,"gi")," ")
+    .replace(GC_WD," ").replace(new RegExp(GC_TIME,"gi")," ").replace(/\b(?:all day|today|tomorrow|until|to|from|repeats?|weekly|daily|on|every|weekday)\b/gi," ").replace(/[\s,.\-–—⋅·•|:()]+/g,"");
+  if(rest)return null;
+  return {days:ds,time:gcTimeOf(s)};
+}
+const GC_TIMELINE=new RegExp(`^(?:all\\s*day|until\\s+${GC_TIME}|${GC_TIME}\\s*(?:[-–—]|to)\\s*${GC_TIME}|\\d{1,2}(?::\\d{2})?\\s*[ap]\\.?m?\\.?)$`,"i");
+function gcTimeOf(s){const m=String(s).match(/\b(\d{1,2}(?::\d{2})?)\s*(?:[ap]\.?m?\.?)?\s*[-–—]\s*\d{1,2}(?::\d{2})?\s*([ap])\.?m?\b/i)||String(s).match(/\b(\d{1,2}(?::\d{2})?)\s*([ap])\.?m?\b/i);return m?fmtTime(m[1]+m[2]):""}
+const GC_SKIP=/^(?:.*\bjob calendar|created by\b.*|organi[sz]er\b.*|calendar:.*|notifications?\b.*|reminders?\b.*|going\??|yes|no|maybe|options|edit event|delete event|email event|more options|close|schedule|day|week|month|year|today|search|\d+\s*(?:minutes?|hours?|days?)\s*before)$/i;
+const GC_ADDR=/^(?:meeting\s*\/\s*working|meeting|working|job\s*site|jobsite|site|location|address)\b[^@:]{0,20}[@:]\s*(.+)$|^[^@]{0,25}@\s*(\d.+)$/i;
+const GC_DETAIL=/^(?:wo\s*#|w\.o\.|work\s*order|po\s*#|on-?\s*site|called\s*in|contact|email|e-mail|phone|cell|bill\s*to|billing|notes?\b|req(?:uest(?:ed)?)?\b|crew\b|foreman|super(?:visor|intendent)?\b|gc\b|lane\s*closure|\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/i;
+function gcIsTitle(s){
+  const t=parseJobTitle(s);if(t.header)return false;
+  if(t.time)return true;
+  return /\//.test(s)&&/[-–]\s*[A-Z][A-Za-z .']+,\s*[A-Z]{2}\b/.test(s);
+}
+function parseCalPaste(text,now=new Date()){
+  const raw=String(text||"").replace(/\r/g,"").split("\n").map(s=>s.replace(/[   ]/g," ").replace(/\s+/g," ").trim());
+  // put split headings back together: "30" + "NOV, MON" (Schedule view) and "MON" + "30" (Week view)
+  const L=[];
+  for(let i=0;i<raw.length;i++){const s=raw[i],n=raw[i+1]||"";
+    if(/^\d{1,2}$/.test(s)&&n&&new RegExp(`^(?:${GC_MON}|${GC_WD.source})(?:[,\\s]+(?:${GC_MON}|${GC_WD.source}))*$`,"i").test(n)){L.push(s+" "+n);i++;continue}
+    if(new RegExp(`^${GC_WD.source}$`,"i").test(s)&&/^\d{1,2}$/.test(n)){L.push(s+" "+n);i++;continue}
+    L.push(s)}
+  const evs=[],byKey=new Map(),heads=[];
+  let curDay="",pendTime="",pendSpan=null,cur=null;
+  const next=i=>{for(let k=i+1;k<L.length;k++)if(L[k])return L[k];return ""};
+  for(let i=0;i<L.length;i++){
+    const s=L[i];if(!s)continue;
+    if(/^\*+.*\*+$/.test(s)){heads.push(s);continue}
+    const dl=gcDateLine(s,now);
+    if(dl){
+      const nx=next(i),fwd=!cur||gcIsTitle(nx)||!!gcDateLine(nx,now)||GC_TIMELINE.test(nx);
+      if(fwd&&!(cur&&dl.days.length>1&&!gcIsTitle(nx))){
+        if(dl.days.length>1){pendTime=dl.time||pendTime;pendSpan=dl.days}   // a range in the time column: belongs to the next title
+        else{curDay=dl.days[0];if(dl.time)pendTime=dl.time;cur=null}
+      } else {   // the details popup: this date (or range) is the job's own
+        cur.span=dl.days.length>1?dl.days.slice(0,2):null;
+        if(!dl.days.length||dl.days.length===1){cur.own=dl.days[0]}
+        if(dl.time&&!cur.time)cur.time=dl.time;
+      }
+      continue;
+    }
+    if(GC_TIMELINE.test(s)){pendTime=/all\s*day/i.test(s)?"":gcTimeOf(s);continue}
+    if(GC_SKIP.test(s))continue;
+    const am=s.match(GC_ADDR);
+    if(cur&&am){const a=(am[1]||am[2]||"").trim();if(!cur.address)cur.address=a;cur.desc.push(s);continue}
+    if(cur&&GC_DETAIL.test(s)&&!gcIsTitle(s)){cur.desc.push(s);const w=s.match(/^(?:wo\s*#|w\.o\.|work\s*order\s*#?)\s*:?\s*([\w-]+)/i);if(w&&!cur.wo)cur.wo=w[1];continue}
+    if(gcIsTitle(s)){
+      const k=s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+      let e=byKey.get(k);
+      if(!e){e={title:s,t:parseJobTitle(s),days:[],desc:[],address:"",wo:"",time:"",span:null,own:""};byKey.set(k,e);evs.push(e)}
+      if(pendSpan){e.span=pendSpan.slice(0,2);pendSpan=null}
+      if(curDay&&!e.days.includes(curDay))e.days.push(curDay);
+      if(!e.time&&pendTime)e.time=pendTime;
+      pendTime="";cur=e;continue;
+    }
+    if(cur&&cur.desc.length<30)cur.desc.push(s);   // any other line under a job: keep it as a note
+  }
+  const out=[];
+  for(const e of evs){
+    let days=[...e.days];if(e.own&&!days.includes(e.own))days=e.days.length?days:[e.own];
+    let spanDays=null;
+    if(e.span){const [a,b]=e.span;const [y1,m1,d1]=a.split("-").map(Number),[y2,m2,d2]=b.split("-").map(Number);
+      const n=Math.round((new Date(y2,m2-1,d2)-new Date(y1,m1-1,d1))/864e5)+1;
+      if(n>=1&&n<=ICS_MAXSPAN){spanDays=[];for(let k=0;k<n;k++)spanDays.push(dayKey(addDays(new Date(y1,m1-1,d1),k)))}}
+    if(spanDays)days=[...new Set(days.concat(spanDays))].sort();
+    else days.sort();
+    const all=spanDays||days;
+    const t=e.t,desc=e.desc.join("\n").slice(0,1500),dc=countsFrom(desc);
+    const time=t.time||e.time||"";
+    const base={name:t.name,title:e.title,time,address:e.address||t.place,place:t.place,lat:null,lng:null,trucks:t.trucks||dc.trucks,crew:t.per||dc.per,desc,wo:e.wo,county:(t.place.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+(?:co\.?|county)\b/i)||[])[1]||""};
+    if(!days.length){out.push({...base,day:"",multi:"",start:null});continue}
+    for(const d of days){const [y,m,dd]=d.split("-").map(Number);const c=parseClock(time);
+      const n=all.indexOf(d)+1;
+      out.push({...base,day:d,multi:all.length>1&&n?`day ${n} of ${all.length}`:"",start:new Date(y,m-1,dd,c!=null?Math.floor(c/60):0,c!=null?c%60:0).toISOString()})}
+  }
+  return {jobs:out,headings:heads.length};
+}
+/* Paste box → (pick a day) → review list → load. Returns true when jobs were loaded. */
+async function importCalPaste(text){
+  const r=parseCalPaste(text);let ps=r.jobs;
+  if(!ps.length)return false;
+  const days=[...new Set(ps.map(p=>p.day).filter(Boolean))];
+  if(days.length>1){const undated=ps.filter(p=>!p.day);const c=await pickDay(ps);if(!c)return null;ps=c.concat(undated.map(p=>({...p,day:c[0]?.day||""})))}
+  const ok=await reviewPaste(ps);if(!ok)return null;
+  rawImportText=text;
+  await importPlaces("calpaste",ok,"paste");
+  return true;
+}
+function pasteIssues(p){
+  const w=[];
+  if(!p.time)w.push("no report time");
+  if(!p.place&&!p.address)w.push("no town or address");
+  else if(!/,\s*[A-Z]{2}\b|\d{5}/.test(p.address||p.place))w.push("check the town");
+  return w;
+}
+/* Show what was read from the paste, one row per job, before anything is saved. */
+function reviewPaste(ps){
+  return new Promise(res=>{
+    const bg=document.createElement("div");bg.className="modalbg";
+    const day=(ps.find(p=>p.day)||{}).day;
+    const dl=day?(()=>{const [y,m,d]=day.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString([], {weekday:"long",month:"short",day:"numeric"})})():"";
+    const row=(p,i)=>{const iss=pasteIssues(p);const info=[p.county?p.county+" Co.":"",p.multi,p.wo?"WO# "+p.wo:"",p.address&&p.address!==p.place?"street address found":""].filter(Boolean).join(" · ");
+      return `<div class="pvRow" data-i="${i}" style="border-top:1px solid var(--line);padding:8px 0">
+      <label class="row" style="gap:6px;align-items:center"><input type="checkbox" class="pvOn" checked><input type="text" class="pvTime" value="${esc(p.time)}" placeholder="7:00a" style="width:70px"><input type="text" class="pvName" value="${esc(p.name)}" style="flex:1;min-width:0"></label>
+      <input type="text" class="pvAddr" value="${esc(p.address||"")}" placeholder="Town, NC or street address" style="margin-top:4px;width:100%">
+      <div class="row small" style="gap:6px;margin-top:4px;align-items:center">Trucks <input type="number" class="pvTrucks" min="1" max="9" value="${p.trucks||1}" style="width:52px"> Per truck <input type="number" class="pvPer" min="1" max="12" value="${p.crew||S().defaultCrew}" style="width:52px"></div>
+      ${info?`<div class="small muted" style="margin-top:3px">${esc(info)}</div>`:""}
+      ${iss.length?`<div class="small" style="margin-top:3px;color:var(--warn)">⚠ ${esc(iss.join(", "))}</div>`:""}</div>`};
+    bg.innerHTML=`<div class="modal" style="max-width:560px;max-height:88vh;overflow:auto"><h3 style="margin-top:0">Check the jobs${dl?" for "+esc(dl):""}</h3>
+      <p class="small muted" style="margin-top:0">Read from the pasted calendar text. Fix anything that's off, untick jobs you don't want, then load them. Nothing is saved until you tap Load.</p>
+      <div id="pvList">${ps.map(row).join("")}</div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px;position:sticky;bottom:-18px;background:var(--card);padding:8px 0"><button class="b" data-r="c">Cancel</button><button class="b p" data-r="o">Load ${ps.length} job${ps.length===1?"":"s"}</button></div></div>`;
+    const count=()=>{const n=bg.querySelectorAll(".pvOn:checked").length;bg.querySelector("[data-r=o]").textContent=`Load ${n} job${n===1?"":"s"}`;bg.querySelector("[data-r=o]").disabled=!n};
+    bg.addEventListener("change",e=>{if(e.target.classList.contains("pvOn"))count()});
+    bg.addEventListener("click",e=>{const r=e.target.dataset.r;if(!r)return;
+      if(r!=="o"){bg.remove();return res(null)}
+      const out=[];bg.querySelectorAll(".pvRow").forEach(el=>{if(!el.querySelector(".pvOn").checked)return;const p={...ps[+el.dataset.i]};
+        p.time=normTime(el.querySelector(".pvTime").value);p.name=el.querySelector(".pvName").value.trim()||p.name;
+        const a=el.querySelector(".pvAddr").value.trim();if(a!==(p.address||"")){p.address=a;if(!a)p.place=""}
+        p.trucks=Math.max(1,parseInt(el.querySelector(".pvTrucks").value)||1);p.crew=Math.max(1,parseInt(el.querySelector(".pvPer").value)||S().defaultCrew);
+        delete p.wo;delete p.county;out.push(p)});
+      bg.remove();res(out.length?out:null)});
+    document.body.appendChild(bg);
+  });
 }
 async function readAnyFile(file){
   const n=file.name.toLowerCase();
@@ -1596,9 +1756,9 @@ function rTonight(){
   // step 1
   if(!tonight.jobs.length&&isDayKey(tonight.day)&&tonight.day<dayKey(new Date()))delete tonight.day;
   const pre1=h;h=rDayPicker()+`
-  <p class="muted small">After 9 p.m., export the job calendar (see <a href="#" data-act="gohelp">how to export</a>) and open the file here. It picks out each job's time, client and town and finds it on the map. You can also paste event titles, one per line.</p>
-  <div class="row"><button class="b ${jobs.length?"":"p"}" data-act="pickJobs">Open job file</button><button class="b" data-act="addJob">+ Add a job</button>${moreMenu([`<button class="b" data-act="togglePaste">Paste event titles instead</button>`,jobs.length?`<button class="b" data-act="newNight">Start new day (clear jobs)</button>`:""])}</div>
-  <div id="pasteBox" class="hide"><label class="f">Paste event titles, one per line (e.g. “7a-Lee Electric/Cameron Epps-Raeford, NC”), or CSV rows (Name, Address, Crew)</label><textarea id="pasteTxt"></textarea><div class="row" style="margin-top:6px"><button class="b p" data-act="pasteJobs">Load pasted jobs</button></div></div>
+  <p class="muted small">After 9 p.m., load the jobs from the job calendar: <b>Paste from calendar</b> (copy Google Calendar's Schedule view, see <a href="#" data-act="gohelpPaste">how</a>) or open an exported calendar file (<a href="#" data-act="gohelp">how to export</a>). It picks out each job's time, client and town and finds it on the map.</p>
+  <div class="row"><button class="b ${jobs.length?"":"p"}" data-act="togglePaste">📋 Paste from calendar</button><button class="b" data-act="pickJobs">Open job file</button><button class="b" data-act="addJob">+ Add a job</button>${moreMenu([jobs.length?`<button class="b" data-act="newNight">Start new day (clear jobs)</button>`:""])}</div>
+  <div id="pasteBox" class="hide"><label class="f" for="pasteTxt">Paste from Google Calendar</label><div class="small muted">In Google Calendar switch the view to <b>Schedule</b>, drag from the first date down past the last job, copy (Ctrl+C) and paste here. For a job's street address, WO# and contacts, open the job, select its whole details box with its title, copy, and paste that here too. Event titles one per line, or CSV rows (Name, Address, Crew), also work.</div><textarea id="pasteTxt" placeholder="30 NOV, MON&#10;All day&#10;630a-Lee Electric/Austin Woody-Carthage, NC, Moore Co. (3F)&#10;…"></textarea><div class="row" style="margin-top:6px"><button class="b p" data-act="pasteJobs">Read pasted jobs</button></div></div>
   <div class="geoStatus good hide"></div>
   ${editingJob?jobForm():""}`;
   if(jobs.length){
@@ -1918,7 +2078,14 @@ function rHelp(){
   <li>The tool reads each event title — <code>7a-Lee Electric/Cameron Epps-Raeford, NC</code> becomes report time 7:00a, job “Lee Electric / Cameron Epps”, location Raeford, NC — and finds each town on the map. Headings like <code>***Fayetteville Schedule***</code> are skipped. If the title or event notes say how many trucks (e.g. <code>2 trucks</code>) or people (<code>3 man crew</code>), that's filled in too.</li>
   <li>Check <b>Trucks</b> and <b>Per truck</b> on each job, tap anyone who's off, then <b>Build crews</b>.</li>
   <li>Fix any yellow or red notes with the “Add / move” menus, then <b>Copy schedule</b> and send it out before 4 a.m.</li></ol>
-  <p class="small muted">The export includes every event on the calendar, past and future. That's fine: only the day you pick is loaded. If “Export calendar” isn't offered, the calendar's owner may need to give you “Make changes” access. In a pinch, tap <b>More → Paste event titles instead</b> and type or paste the event titles, one per line.</p></details>
+  <p class="small muted">The export includes every event on the calendar, past and future. That's fine: only the day you pick is loaded. If “Export calendar” isn't offered, the calendar's owner may need to give you “Make changes” access. If you can't export it, use <b>📋 Paste from calendar</b> instead (next topic).</p></details>
+  <details class="hsec" id="hPaste"><summary>Paste from Google Calendar (when you can't export)</summary><ol class="help">
+  <li>On a computer, open the job calendar at <b>calendar.google.com</b> and switch the view (top right) to <b>Schedule</b>.</li>
+  <li>Click just before the first date and drag down past the last job you need (a day or a whole week). Copy with <b>Ctrl+C</b>.</li>
+  <li>In Crew Scheduler tap <b>📋 Paste from calendar</b>, paste (<b>Ctrl+V</b>) and tap <b>Read pasted jobs</b>.</li>
+  <li>If you pasted more than one day, pick the day. A job that runs several days (Nov 30 – Dec 3) shows on each of those days.</li>
+  <li>A <b>Check the jobs</b> list shows every job it read: report time, job name, town, Trucks and Per truck (<code>(3F)</code> in a title means 3 per truck, lead included). Anything in orange needs a look. Fix it, untick jobs you don't want, then tap <b>Load</b>.</li></ol>
+  <p class="small muted">The Schedule view only shows titles. For a street address instead of just the town, open a job, select its details box from the title down to “Bill to”, copy it and paste it into the same box (before or after the Schedule text). The app picks up “Meeting/Working @ …” as the job's address, and the WO#, on-site contact, called-in-by and bill-to lines go into the job's calendar notes. Everything is read on this device; nothing is sent anywhere.</p></details>
   <details class="hsec"><summary>Workers' home locations (one time)</summary>
   <p class="small">Add each worker with their home address and tap <b>Find from address</b>. It looks the address up on OpenStreetMap, which needs an internet connection. To add many at once, use <b>Import list</b> with a CSV that has the columns <code>Name, Address, Phone, Lead</code>; their locations are looked up automatically.</p>
   <p class="small">If a lookup lands in the wrong spot, long-press the house in Google Maps (phone) or right-click it (computer), copy the two numbers, and paste them into the worker's location box.</p></details>
@@ -2951,13 +3118,19 @@ document.addEventListener("click",async e=>{
     case "sample":loadSample();break;
     case "schedDay":setScheduleDay(el.dataset.d);break;
     case "gohelp":goSettings("helpCard","hEach");break;
+    case "gohelpPaste":goSettings("helpCard","hPaste");break;
     case "goworkers":tab="workers";render();break;
     case "pickJobs":$("#fileJobs").value="";$("#fileJobs").click();break;
     case "pickWorkers":$("#fileWorkers").value="";$("#fileWorkers").click();break;
     case "togglePaste":$("#pasteBox").classList.toggle("hide");break;
     case "pasteJobs":{
       const t=$("#pasteTxt").value.trim();if(!t)return;
-      try{const k=detectKind(t);rawImportText=t;let p=placesFrom(k,t);p=p.filter(x=>x.name);if(!p.length)throw new Error("No jobs found in that text.");$("#pasteTxt").value="";$("#pasteBox").classList.add("hide");await importPlaces(k,p,"paste")}catch(err){toast(err.message)}
+      const k0=detectKind(t);
+      if(k0!=="kml"&&k0!=="ics"&&!/^\s*"?(name|job|client|address)"?\s*[,\t]/i.test(t)){   // calendar text (not a CSV with a header row)
+        try{const done=await importCalPaste(t);if(done){$("#pasteTxt").value="";$("#pasteBox").classList.add("hide");render()}if(done!==false)break}
+        catch(err){logEvent("import-error",err.message||String(err));toast(err.message||"Couldn't read that text");break}
+      }
+      try{const k=k0;rawImportText=t;let p=placesFrom(k,t);p=p.filter(x=>x.name);if(!p.length)throw new Error("No jobs found in that text.");$("#pasteTxt").value="";$("#pasteBox").classList.add("hide");await importPlaces(k,p,"paste")}catch(err){toast(err.message)}
       break;}
     case "addJob":formDirty=false;editingJob="new";formGeo=null;formAI=null;render();break;
     case "reqToggle":setReqChip(el,el.classList.contains("off"));formDirty=true;break;
