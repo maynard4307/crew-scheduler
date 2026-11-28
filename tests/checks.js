@@ -454,7 +454,7 @@ END:VCALENDAR`;
     const lee=r.filter(j=>/Lee Electric/.test(j.name));
     ok(lee.length===4&&lee[0].day===key(d1)&&lee[3].day===key(d4)&&lee[1].multi==='day 2 of 4','multi-day job from the details date range is on every day',lee.map(j=>[j.day,j.multi]));
     ok(lee[0].time==='6:30a'&&lee[0].crew===3&&/^103 Old Glendon Rd/.test(lee[0].addr),'title time, (3F) = 3 per truck, street address from Meeting/Working @',lee[0]);
-    ok(lee[0].wo==='51881253-1'&&/On-Site Contact: Austin Woody/.test(lee[0].desc)&&/Bill to Duke/.test(lee[0].desc)&&!/Job Calendar|Created by/.test(lee[0].desc),'WO#, contacts and Bill to go in the notes; calendar name and creator left out',lee[0].desc);
+    ok(lee[0].wo==='WO# 51881253-1'&&/On-Site Contact: Austin Woody/.test(lee[0].desc)&&/Bill to Duke/.test(lee[0].desc)&&!/Job Calendar|Created by/.test(lee[0].desc),'WO#, contacts and Bill to go in the notes; calendar name and creator left out',lee[0].desc);
     ok(r.filter(j=>j.day===key(d1)).length===3&&r.filter(j=>j.day===key(d2)).length===2,'date headings put each job on its day',r.map(j=>[j.day,j.name]));
     ok(r.find(j=>/Duke Energy/.test(j.name)).addr==='Sanford, NC, Lee Co.','job with no details uses the town and county from the title');
     r=await pC.evaluate(()=>countsFrom('7a-X/Y-Town, NC (4F)').per);
@@ -484,6 +484,28 @@ END:VCALENDAR`;
     await pC.fill('#pasteTxt','Name, Address, Crew\nJob A, 1 Main St Raeford NC, 3');await pC.click('[data-act=pasteJobs]');
     await pC.waitForFunction(()=>tonight.jobs.length>0);
     ok(await pC.evaluate(()=>tonight.jobs[0].name==='Job A'&&tonight.jobs[0].crew===3),'CSV rows still load');
+    // formats from the Nov 28 screenshot: Google's "(Day 2/5)", "(3F/AB)", Meeting @ yard + Working: Various Locations, PO
+    const sv=`${head(d1)}\n7a-NCDOT Div. 8/Clint Jacobs Crew #1- Laurinburg, NC, Scotland Co. (3F) (Day 2/5)\n8a-River City/Keith Collins- Fayetteville, NC, Cumberland Co. (3F/AB) (Day 1/4)\n\n7a-NCDOT Div. 8/Clint Jacobs Crew #1- Laurinburg, NC, Scotland Co. (3F)\n${long(d1)} – ${long(plus(4))}, ${plus(4).getFullYear()}\nMeeting @ Scotland Co DOT County Maintenance Yard, 23161 Airbase Rd, Laurinburg, NC\nWorking: Various Locations\nPO 3600053334\nContact on Site: Clint Jacobs 910-318-5712`;
+    r=await pC.evaluate(t=>parseCalPaste(t).jobs.map(j=>({day:j.day,name:j.name,addr:j.address,crew:j.crew,multi:j.multi,wo:j.wo,desc:j.desc})),sv);
+    const cj=r.filter(j=>/Clint/.test(j.name)),kc=r.filter(j=>/Keith/.test(j.name));
+    ok(cj.length>=4&&cj[0].addr==='23161 Airbase Rd, Laurinburg, NC'&&cj[0].wo==='PO 3600053334'&&/Working: Various Locations/.test(cj[0].desc),'Meeting @ yard gives the street address; Various Locations is a note; PO is picked up',cj[0]);
+    ok(cj.some(j=>j.day===key(d1)&&/of 4|of 5/.test(j.multi))&&!/Day 2/.test(cj[0].name),'(Day 2/5) is read and the Schedule line merges with its details',cj.map(j=>[j.day,j.multi,j.name]));
+    ok(kc.length===4&&kc[0].day===key(d1)&&kc[0].crew===3&&kc[3].multi==='day 4 of 4','(3F/AB) = 3 per truck; (Day 1/4) puts the job on 4 days',kc.map(j=>[j.day,j.multi,j.crew]));
+    // the Copy jobs page (tools/copy-jobs.gs): its text loads with dates, details and multi-day spans
+    {
+      const src=require('fs').readFileSync(path.resolve(__dirname,'..','tools','copy-jobs.gs'),'utf8');const m={};new Function('m',src+';m.formatJobs=formatJobs')(m);
+      const fmt=(d,tz,pat)=>pat==='h:mma'?d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).replace(' ',''):d.toLocaleDateString('en-US',{weekday:'short'})+' '+d.toLocaleDateString('en-US',{month:'short'})+' '+d.getDate()+', '+d.getFullYear();
+      const at=(d,h,mi)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,mi||0);
+      const gs=m.formatJobs([
+        {title:'7a-NCDOT Div. 8/Clint Jacobs Crew #2- Laurinburg, NC, Scotland Co. (3F)',start:at(d1,0),end:at(plus(4),0),allDay:true,description:'Meeting @ Scotland Co DOT County Maintenance Yard, 23161 Airbase Rd, Laurinburg, NC<br><br>Working: Various Locations<br>PO 3600053334',location:''},
+        {title:'***Fayetteville Schedule***',start:at(d1,0),end:at(d1,0),allDay:true,description:'',location:''},
+        {title:'Holiday party',start:at(d1,0),end:at(d1,0),allDay:true,description:'',location:''},
+        {title:'7a-Duke Energy/Jeff Buchanan-Sanford, NC, Lee Co.',start:at(d2,7),end:at(d2,15),allDay:false,description:'',location:'1 Main St, Sanford, NC'}],'x',fmt);
+      r=await pC.evaluate(t=>parseCalPaste(t).jobs.map(j=>({day:j.day,name:j.name,addr:j.address,multi:j.multi,time:j.time})),gs);
+      const cw=r.filter(j=>/Clint/.test(j.name)),du=r.find(j=>/Duke/.test(j.name));
+      ok(cw.length===4&&cw[0].day===key(d1)&&cw[3].multi==='day 4 of 4'&&/^23161 Airbase/.test(cw[0].addr),'Copy jobs page text: multi-day job on every day with its street address',cw);
+      ok(du&&du.day===key(d2)&&du.time==='7:00a'&&du.addr==='1 Main St, Sanford, NC'&&r.length===5,'Copy jobs page text: timed job, its Location, other events skipped',r);
+    }
     ok(pC.errs.length===0,'no script errors (calendar paste)',pC.errs);await pC.context().close();
   }
 
