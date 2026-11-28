@@ -441,6 +441,52 @@ END:VCALENDAR`;
   ok(r,'the road-time warning on Today links to Settings → Road drive times',r);
   ok(pR.errs.length===0,'no script errors (17-a)',pR.errs);await pR.context().close();
 
+  // ---------- 18. paste from Google Calendar (Schedule view + event details), review before loading (Nov 28) ----------
+  {
+    const pC=await open();await closeModalIfAny(pC);
+    const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],WD=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    const d1=plus(1),d2=plus(2),d4=plus(4);
+    const head=d=>`${d.getDate()}\n${MON[d.getMonth()]}, ${WD[d.getDay()]}`;
+    const long=d=>d.toLocaleDateString('en-US',{month:'long',day:'numeric'});
+    const T1='630a-Lee Electric/Austin Woody-Carthage, NC, Moore Co. (3F)';
+    const txt=`Schedule\n${head(d1)}\nAll day\n${T1}\n7am – 5pm\n7a-NCDOT Div. 8/Robin Hammonds #2-Raeford, NC, Hoke Co.\n7a-Duke Energy/Jeff Buchanan-Sanford, NC, Lee Co.\n${head(d2)}\nAll day\n${T1}\n7a-River City/Tracy Elks-Fayetteville, NC, Cumberland Co.\n\n${T1}\n${long(d1)} – ${long(d4)}, ${d4.getFullYear()}\n\nMeeting/Working @ 103 Old Glendon Rd., Carthage, NC\n\nWO# 51881253-1\nOn-Site Contact: Austin Woody (910) 918-3215\nCalled in by: Rusty Shepherd (910) 639-8174\nBill to Duke\n\nPSG Fayetteville Job Calendar\nCreated by: someone@example.com`;
+    r=await pC.evaluate(t=>parseCalPaste(t).jobs.map(j=>({day:j.day,time:j.time,name:j.name,addr:j.address,crew:j.crew,multi:j.multi,wo:j.wo,desc:j.desc})),txt);
+    const lee=r.filter(j=>/Lee Electric/.test(j.name));
+    ok(lee.length===4&&lee[0].day===key(d1)&&lee[3].day===key(d4)&&lee[1].multi==='day 2 of 4','multi-day job from the details date range is on every day',lee.map(j=>[j.day,j.multi]));
+    ok(lee[0].time==='6:30a'&&lee[0].crew===3&&/^103 Old Glendon Rd/.test(lee[0].addr),'title time, (3F) = 3 per truck, street address from Meeting/Working @',lee[0]);
+    ok(lee[0].wo==='51881253-1'&&/On-Site Contact: Austin Woody/.test(lee[0].desc)&&/Bill to Duke/.test(lee[0].desc)&&!/Job Calendar|Created by/.test(lee[0].desc),'WO#, contacts and Bill to go in the notes; calendar name and creator left out',lee[0].desc);
+    ok(r.filter(j=>j.day===key(d1)).length===3&&r.filter(j=>j.day===key(d2)).length===2,'date headings put each job on its day',r.map(j=>[j.day,j.name]));
+    ok(r.find(j=>/Duke Energy/.test(j.name)).addr==='Sanford, NC, Lee Co.','job with no details uses the town and county from the title');
+    r=await pC.evaluate(()=>countsFrom('7a-X/Y-Town, NC (4F)').per);
+    ok(r===4,'(4F) in a title means 4 per truck',r);
+    // the whole flow: paste → pick the day → review (untick one, fix a time) → load
+    await pC.click('[data-act=togglePaste]');await pC.fill('#pasteTxt',txt);await pC.click('[data-act=pasteJobs]');
+    await pC.waitForSelector('#pkDay');await pC.selectOption('#pkDay',key(d1));await pC.click('.modalbg [data-r=o]');
+    await pC.waitForSelector('.pvRow');
+    r=await pC.evaluate(()=>[...document.querySelectorAll('.pvRow')].map(e=>e.innerText));
+    ok(r.length===3&&/WO# 51881253-1/.test(r[0])&&/day 1 of 4/.test(r[0]),'review list shows each job with WO# and day n of m',r);
+    ok(await pC.evaluate(()=>tonight.jobs.length)===0,'nothing is saved before Load');
+    await pC.locator('.pvRow').nth(2).locator('.pvOn').uncheck();
+    await pC.locator('.pvRow').nth(1).locator('.pvTime').fill('615a');
+    ok(/Load 2 jobs/.test(await pC.locator('.modalbg [data-r=o]').innerText()),'Load button counts the ticked jobs');
+    await pC.click('.modalbg [data-r=o]');
+    await pC.waitForFunction(()=>tonight.jobs.length>0);
+    r=await pC.evaluate(()=>({jobs:tonight.jobs.map(j=>({n:j.name,t:j.time,c:j.crew,a:j.address,d:j.desc})),day:tonight.day,box:$("#pasteTxt")?.value||"",last:lsGet("crew_lastimport")}));
+    ok(r.jobs.length===2&&r.jobs[1].t==='6:15a'&&r.jobs[0].c===3&&/Old Glendon/.test(r.jobs[0].a)&&/WO#/.test(r.jobs[0].d),'loaded jobs keep the fixes, crew size, address and notes',r.jobs);
+    ok(r.day===key(d1)&&!r.box,'the day being scheduled follows the pasted day; the paste box is emptied',r.day);
+    ok(r.last&&r.last.kind==='calpaste'&&/Old Glendon/.test(r.last.raw),'the pasted text is kept for support packs');
+    // Cancel on the review keeps the text and loads nothing
+    await pC.evaluate(()=>{tonight.jobs=[];save("tonight");render()});
+    await pC.click('[data-act=togglePaste]');await pC.fill('#pasteTxt','7a-Lee Electric/Cameron Epps-Raeford, NC, Hoke County');await pC.click('[data-act=pasteJobs]');
+    await pC.waitForSelector('.pvRow');await pC.click('.modalbg [data-r=c]');
+    ok(await pC.evaluate(()=>tonight.jobs.length)===0&&(await pC.inputValue('#pasteTxt')).length>0,'Cancel on the review loads nothing and keeps the pasted text');
+    // CSV rows with a header still load the old way
+    await pC.fill('#pasteTxt','Name, Address, Crew\nJob A, 1 Main St Raeford NC, 3');await pC.click('[data-act=pasteJobs]');
+    await pC.waitForFunction(()=>tonight.jobs.length>0);
+    ok(await pC.evaluate(()=>tonight.jobs[0].name==='Job A'&&tonight.jobs[0].crew===3),'CSV rows still load');
+    ok(pC.errs.length===0,'no script errors (calendar paste)',pC.errs);await pC.context().close();
+  }
+
   // ---------- 14. version and What's new are in step ----------
   r=await p.evaluate(()=>({v:APP_VERSION,top:CHANGELOG[0].v,shown:document.querySelector('#appVer').textContent}));
   ok(r.v===r.top&&r.shown==="v"+r.v,'APP_VERSION matches the newest What\'s new entry',r);
