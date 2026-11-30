@@ -165,9 +165,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.11.28-c";
+const APP_VERSION="2026.11.30-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.11.30-a",date:"Nov 30, 2026",added:["Google Maps (optional): paste a Google key in Settings → Google Maps. Addresses the free lookups can't match are then looked up with Google, and drive times come from Google instead of OpenRouteService. Tick “Include traffic” for drive times at the morning drive time (costs about twice as much per lookup). Google has a free amount every month that a normal month should stay within. Step-by-step key setup is on the card. Without a key nothing changes.","If Google turns a request down (wrong key, a key locked to the website used in a downloaded copy, or the limit reached), the app says why and goes back to OpenRouteService and the free lookups."]},
  {v:"2026.11.28-c",date:"Nov 28, 2026",added:["Copy jobs page: pick the day. It opens on tomorrow's jobs, with Today and Tomorrow buttons and a date box for any other day. It lists only the jobs on that day, including jobs that started earlier and run several days. Paste it here and that day goes straight to the Check the jobs list, with no second day question. To get this, paste the new script into your Copy jobs project and deploy a new version (Settings → Help → Copy all jobs at once)."]},
  {v:"2026.11.28-b",date:"Nov 28, 2026",added:["Copy jobs page: a small Google page that lists every job on the job calendar with all its details (address, PO/WO#, contacts) at once, so you don't have to click each job. Tap Copy all jobs there, then Paste from calendar here. One-time setup, about 5 minutes: Settings → Help → Copy all jobs at once."],fixed:["Paste from calendar now reads more of the calendar's wording: “(Day 2/5)” that Google adds to multi-day jobs, “(3F/AB)” (3 per truck), “Meeting @ yard name, street address” (the street address is used for the map), “Working: Various Locations” (kept as a note), “PO 3600053334” and “Contact on Site:”."]},
  {v:"2026.11.28-a",date:"Nov 28, 2026",added:["New 📋 Paste from calendar button on Today, step 1, for when the job calendar can't be exported. In Google Calendar switch to the Schedule view, select the days you need, copy and paste. The app reads the dates, report times and job titles, and a job that runs several days shows up on each of them.","For a job's street address, WO# and contacts, open the job in Google Calendar, copy its details box (title included) and paste it in the same box. “Meeting/Working @ …” becomes the job's address, so the map uses the real job site instead of just the town. WO#, On-Site Contact, Called in by and Bill to go into the job's calendar notes.","Before anything is saved, a Check the jobs list shows every job it read, with time, name, address, Trucks, Per truck, county, WO# and day 2 of 4 for multi-day jobs. Anything that looks off is in orange. Fix it, untick jobs you don't want, then tap Load.","“(3F)” at the end of a title (3 flaggers, lead included) now sets Per truck to 3, for pasted jobs and calendar files alike. Help → Paste from Google Calendar explains the steps."]},
@@ -262,6 +263,7 @@ const STORE={
   crew_ai:{backup:"device",what:"AI assistant: model, read notes automatically (key left out)"},
   crew_route:{backup:"device",what:"Road drive times connection (key left out)"},
   crew_jobtext:{backup:"device",what:"Type jobs in plain English: on/off, engine, Gemini model (key left out)"},
+  crew_google:{backup:"device",what:"Google Maps: addresses / drive times / traffic switches (key left out)"},
   crew_rg:{backup:false,what:"saved route lines (map shapes, can be fetched again)"},
   crew_geo:{backup:false,what:"address lookup cache (free services, can be looked up again)"},
   crew_backup:{backup:false,what:"when this device last saved a backup, reminder snooze"},
@@ -269,7 +271,7 @@ const STORE={
   crew_lastimport:{backup:false,what:"raw text of the last calendar import"},
   crew_seenver:{backup:false,what:"last version this device showed What's new for"},
 };
-const SECRET={crew_ai:["key"],crew_route:["key"],crew_jobtext:["geminiKey"]};   // API keys: never in a backup or support pack
+const SECRET={crew_ai:["key"],crew_route:["key"],crew_jobtext:["geminiKey"],crew_google:["key"]};   // API keys: never in a backup or support pack
 function noSecrets(k,v){
   if(!v||typeof v!=="object"||Array.isArray(v)||!SECRET[k])return v;
   const o={...v};for(const f of SECRET[k])if(f in o){delete o[f];o[f+"Set"]=true}
@@ -1076,14 +1078,26 @@ async function geocodeAddress(addr){
   const cands=geoCandidates(addr);if(!cands.length)return null;
   const {town,zip}=typedTown(cleanAddr(addr));
   const hasStreet=/^\d/.test(cleanAddr(addr));
-  let fallback=null;
+  let fallback=null,gTried=false;
+  // Google (if set up) only after every free street-level search missed, before settling for the road / ZIP / town
+  const tryGoogle=async()=>{gTried=true;if(!gGeoOn())return null;
+    const rs=await googleGeo(String(addr).replace(/\s+/g," ").trim());if(!rs||!rs.length)return null;
+    const scored=rs.map(r=>({r,f:geoFit(r,town,zip,"street")})).sort((a,b)=>b.f.score-a.f.score),best=scored[0];
+    if(best.f.ok)return {...best.r,q:addr,kind:"street",exact:best.r.num||!hasStreet};
+    if(!fallback||best.f.score>fallback.f.score)fallback={...best,c:{q:addr,kind:"street"}};return null};
+  let freeDown=null;   // the free services can't be reached: still try Google (if set up) before giving up
   for(const c of cands){
-    const rs=await geoAll(c.q,r=>geoFit(r,town,zip,c.kind).ok);if(!rs.length)continue;
+    if(c.kind!=="street"&&!gTried){const g=await tryGoogle();if(g)return g}
+    if(freeDown)continue;
+    let rs;try{rs=await geoAll(c.q,r=>geoFit(r,town,zip,c.kind).ok)}catch(e){if(!gGeoOn())throw e;freeDown=e;continue}
+    if(!rs.length)continue;
     const scored=rs.map(r=>({r,f:geoFit(r,town,zip,c.kind)})).sort((a,b)=>b.f.score-a.f.score);
     const best=scored[0];
     if(best.f.ok)return {...best.r,q:c.q,kind:c.kind,exact:c.kind==="street"&&(best.r.num||!hasStreet)};
     if(!fallback||best.f.score>fallback.f.score)fallback={...best,c};
   }
+  if(!gTried){const g=await tryGoogle();if(g)return g}
+  if(freeDown&&!fallback)throw freeDown;
   return fallback?{...fallback.r,q:fallback.c.q,kind:fallback.c.kind,exact:false}:null;
 }
 function setGeoStatus(t){document.querySelectorAll(".geoStatus").forEach(e=>{e.textContent=t;e.classList.toggle("hide",!t)})}
@@ -1100,7 +1114,7 @@ async function geocodeMissing(which,onlyId,quiet){
     const o=todo[i];
     try{
       const r=await geocodeAddress(o.address||o.place);
-      if(r){o.lat=r.lat;o.lng=r.lng;o.geoNote=geoNoteFor(r);o.geoLabel=String(r.label||"").slice(0,300);ok++}
+      if(r){o.lat=r.lat;o.lng=r.lng;o.geoNote=geoNoteFor(r);o.geoLabel=String(r.label||"").slice(0,300);geoStamp(o,r);ok++}
       else{o.geoNote="Couldn't find this address — tap to fix";fail++;logEvent("geocode-miss",o.address||o.place)}
     }catch(e){offline=true;break}
   }
@@ -1135,7 +1149,7 @@ const jTrucks=j=>Math.max(1,j.trucks|0||1), jPer=j=>Math.max(1,j.crew|0||1);
    Without a key (or offline) times are estimated: straight line × road factor at the average speed setting. */
 function routeCfg(){try{return JSON.parse(localStorage.getItem("crew_route"))||{}}catch(e){return {}}}
 function routeSetCfg(c){try{localStorage.setItem("crew_route",JSON.stringify(c))}catch(e){}}
-const routeReady=()=>!!routeCfg().key;
+const routeReady=()=>!!routeCfg().key||gRoutesOn();   // OpenRouteService, or Google drive times (below)
 const pk=p=>(+p.lat).toFixed(4)+","+(+p.lng).toFixed(4);
 const RC=(()=>{try{return JSON.parse(localStorage.getItem("crew_rc"))||{}}catch(e){return {}}})();   // "a>b" → [minutes, miles]
 const RG=(()=>{try{return JSON.parse(localStorage.getItem("crew_rg"))||{}}catch(e){return {}}})();   // "a>b" → {pts,min,mi}
@@ -1203,6 +1217,7 @@ async function orsRoute(a,b){
 }
 function routeErrText(e){
   const m=e&&e.message;
+  if(G_ERR[m])return G_ERR[m]+" Using estimated times for now.";
   if(m==="badkey")return "OpenRouteService didn't accept the key. Check it in Settings → Road drive times.";
   if(m==="limit")return "OpenRouteService's daily limit was reached — using estimated times until tomorrow.";
   if(m==="refused")return "OpenRouteService turned down the request. Usually the key saved in this browser is wrong or no longer valid, or today's free limit is used up. Go to Settings → Road drive times and tap Test; if it still fails, paste the key again from account.heigit.org. Using estimated times for now.";
@@ -1211,6 +1226,158 @@ function routeErrText(e){
   if(m==="unreachable")return "Couldn't reach OpenRouteService (it may be down, or blocked on this network). Using estimated times; try Rebuild again in a few minutes.";
   return "Road times unavailable ("+m+") — using estimated times.";
 }
+/* ---------- Google Maps (optional, Justin Nov 30, 2026) ----------
+   Off unless a Google key is pasted in Settings → Google Maps (key stored only on this device, localStorage "crew_google").
+   Addresses: Google is asked only when the free lookups can't find a street-level match in the typed town (Maps JavaScript
+   API Geocoder, which works with a key locked to the website). Drive times: Routes API (route matrix + lead routes) instead
+   of OpenRouteService, with an optional traffic switch; if Google fails, OpenRouteService (if set up) then estimates.
+   Google only allows keeping its results for 30 days: Google drive times / lookups are dated and dropped after that, and
+   workers placed by Google are looked up again. Google drive times never go into backups (only OpenRouteService ones). */
+function gCfg(){const c=lsGet("crew_google");return c&&typeof c==="object"?c:{}}
+function gSetCfg(c){lsSet("crew_google",c)}
+const gReady=()=>!!gCfg().key;
+const gGeoOn=()=>gReady()&&gCfg().geo!==false&&!gDown;
+const gRoutesOn=()=>gReady()&&gCfg().routes!==false&&!gDown;
+const gKind=()=>gCfg().traffic?"gt":"g";
+const G_KEEP_DAYS=30,dayNum=()=>Math.floor(Date.now()/864e5);
+let gDown=false,gLastErr="",gLoad=null;
+const G_ERR={
+  gbadkey:"Google didn't accept the key. Check it in Settings → Google Maps (paste it again from Google Cloud → Credentials).",
+  greferer:"Google turned down the request from this page. A key locked to the website only works on the website (maynard4307.github.io), not in a downloaded copy.",
+  gapioff:"Google says a service isn't turned on for this key. In Google Cloud → APIs & Services → Library, turn on Geocoding API, Routes API and Maps JavaScript API.",
+  glimit:"Google's limit for this key was reached (your daily cap, or billing isn't set up).",
+  gunreach:"Couldn't reach Google from this browser (offline, or blocked on this network).",
+};
+function gCode(status,m){
+  m=String(m||"");
+  if(/referer|referrer|RefererNotAllowed/i.test(m))return "greferer";
+  if(status===429||/RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|OVER_DAILY_LIMIT|quota|billing/i.test(m))return "glimit";
+  if(/not been used|is disabled|SERVICE_DISABLED|ApiNotActivated|not activated|not authorized to use this API/i.test(m))return "gapioff";
+  if(status===401||status===403||/API key|REQUEST_DENIED|InvalidKey|PERMISSION_DENIED/i.test(m))return "gbadkey";
+  return "gunreach";
+}
+/* Google failed: stop asking it for the rest of this session (a key problem won't fix itself), say why once. */
+function gFail(e){
+  const c=e&&e.message;if(c==="offline")return;
+  gDown=true;gLastErr=(G_ERR[c]||("Google Maps: "+c))+(routeCfg().key?" Using OpenRouteService instead.":" Using the free services and estimates for now.");
+  logEvent("google-error",c);
+}
+/* Maps JavaScript API, loaded only when an address needs Google. */
+function gMaps(){
+  if(window.google&&google.maps&&google.maps.importLibrary)return Promise.resolve(google.maps);
+  if(gLoad)return gLoad;
+  if(onClaudePage())return Promise.reject(new Error("gunreach"));
+  gLoad=new Promise((res,rej)=>{
+    window.__crewGm=()=>res(google.maps);
+    window.gm_authFailure=()=>{gFail(new Error(location.protocol==="file:"?"greferer":"gbadkey"));rej(new Error("gbadkey"))};
+    const s=document.createElement("script");
+    s.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(gCfg().key)+"&v=weekly&loading=async&callback=__crewGm";
+    s.async=true;s.onerror=()=>{gLoad=null;rej(new Error(navigator.onLine===false?"offline":"gunreach"))};
+    document.head.appendChild(s);
+    setTimeout(()=>{gLoad=null;rej(new Error("gunreach"))},15000);
+  });
+  return gLoad;
+}
+async function googleGeo(q){
+  if(!gGeoOn())return null;
+  const key="g|"+q.toLowerCase(),hit=geoCache[key];
+  if(hit&&hit.rs&&dayNum()-(hit.d||0)<G_KEEP_DAYS)return hit.rs;
+  let res;
+  try{const m=await gMaps();const {Geocoder}=await m.importLibrary("geocoding");
+    res=await new Geocoder().geocode({address:q,componentRestrictions:{country:"US"}})}
+  catch(e){const s=String((e&&(e.code||""))+" "+(e&&e.message||""));
+    if(/ZERO_RESULTS/.test(s))res={results:[]};
+    else{gFail(new Error(/^g[a-z]+$|^offline$/.test(e&&e.message)?e.message:gCode(0,s)));return null}}
+  const rs=(res.results||[]).slice(0,5).map(x=>{
+    const comp=t=>((x.address_components||[]).find(a=>(a.types||[]).includes(t))||{}).short_name||"";
+    const lt=x.geometry&&x.geometry.location_type,loc=x.geometry.location;
+    return {lat:typeof loc.lat==="function"?loc.lat():+loc.lat,lng:typeof loc.lng==="function"?loc.lng():+loc.lng,label:x.formatted_address||"",
+      num:!!comp("street_number")&&(lt==="ROOFTOP"||lt==="RANGE_INTERPOLATED"),zip:comp("postal_code"),src:"Google"}}).filter(r=>isFinite(r.lat)&&isFinite(r.lng));
+  geoCache[key]={d:dayNum(),rs};lsSet("crew_geo",geoCache);logEvent("google-geo",q.slice(0,80)+" → "+rs.length);
+  return rs;
+}
+/* When is the morning drive? The day being scheduled, an hour before the earliest report time (6 a.m. if none).
+   Google wants a time in the future; a time already past means "now". */
+function gDepart(){
+  try{const ts=tonight.jobs.filter(j=>j.on!==false).map(j=>parseClock(j.time)).filter(x=>x!=null);
+    const first=ts.length?Math.min(...ts):420,d=new Date(scheduleDay()+"T00:00:00");d.setMinutes(Math.max(0,first-60));
+    return d.getTime()>Date.now()+60000?d.toISOString():null}catch(e){return null}
+}
+async function gPost(url,body,mask){
+  if(onClaudePage())throw new Error("gunreach");
+  let r;
+  try{r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","X-Goog-Api-Key":gCfg().key,"X-Goog-FieldMask":mask},body:JSON.stringify(body)})}
+  catch(e){throw new Error(navigator.onLine===false?"offline":"gunreach")}
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!r.ok){const er=(j&&(Array.isArray(j)?j[0]:j).error)||{};const m=[er.status,er.message,JSON.stringify(er.details||"")].join(" ");
+    logEvent("google-error",r.status+": "+String(er.message||"").slice(0,200));throw new Error(gCode(r.status,m))}
+  return j;
+}
+const gWp=p=>({location:{latLng:{latitude:+(+p.lat).toFixed(5),longitude:+(+p.lng).toFixed(5)}}});
+const gPref=()=>gCfg().traffic?"TRAFFIC_AWARE":"TRAFFIC_UNAWARE";
+async function gMatrix(origins,dests){
+  origins=uniqPts(origins);dests=uniqPts(dests);if(!origins.length||!dests.length)return 0;
+  const kind=gKind(),dep=gCfg().traffic?gDepart():null;let n=0;
+  for(let i=0;i<origins.length;i+=25)for(let k=0;k<dests.length;k+=25){        // 25 × 25 = Google's 625 per request
+    const os=origins.slice(i,i+25),ds=dests.slice(k,k+25);
+    const body={origins:os.map(p=>({waypoint:gWp(p)})),destinations:ds.map(p=>({waypoint:gWp(p)})),travelMode:"DRIVE",routingPreference:gPref()};
+    if(dep)body.departureTime=dep;
+    const j=await gPost("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix",body,"originIndex,destinationIndex,duration,distanceMeters,condition");
+    const got=new Set();
+    for(const e of Array.isArray(j)?j:[]){const o=os[e.originIndex||0],d=ds[e.destinationIndex||0];if(!o||!d||pk(o)===pk(d))continue;
+      if(e.condition==="ROUTE_EXISTS"&&e.duration!=null){const key=pk(o)+">"+pk(d);RC[key]=[parseFloat(e.duration)/60,(e.distanceMeters||0)/1609.344,kind,dayNum()];got.add(key);n++}}
+    os.forEach(o=>ds.forEach(d=>{const key=pk(o)+">"+pk(d);if(pk(o)!==pk(d)&&!got.has(key))routeMiss.add(key)}));
+  }
+  rcSave();return n;
+}
+function decodePolyline(s){
+  const pts=[];let i=0,lat=0,lng=0;
+  while(i<s.length){for(const which of [0,1]){let b,sh=0,res=0;do{b=s.charCodeAt(i++)-63;res|=(b&31)<<sh;sh+=5}while(b>=32&&i<=s.length);
+    const d=res&1?~(res>>1):res>>1;if(which===0)lat+=d;else lng+=d}pts.push([+(lat/1e5).toFixed(5),+(lng/1e5).toFixed(5)])}
+  return pts;
+}
+async function gRoute(a,b){
+  const k=pk(a)+">"+pk(b);
+  const body={origin:gWp(a),destination:gWp(b),travelMode:"DRIVE",routingPreference:gPref(),polylineQuality:"OVERVIEW"};
+  const dep=gCfg().traffic?gDepart():null;if(dep)body.departureTime=dep;
+  const j=await gPost("https://routes.googleapis.com/directions/v2:computeRoutes",body,"routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline");
+  const r=j&&j.routes&&j.routes[0];if(!r){routeMiss.add("g:"+k);return null}
+  let pts=decodePolyline((r.polyline&&r.polyline.encodedPolyline)||"");
+  const step=Math.ceil(pts.length/250);if(step>1)pts=pts.filter((p,i)=>i%step===0||i===pts.length-1);
+  RG[k]={pts,min:parseFloat(r.duration||"0")/60,mi:(r.distanceMeters||0)/1609.344,src:gKind(),d:dayNum()};RC[k]=[RG[k].min,RG[k].mi,gKind(),dayNum()];rcSave();
+  return RG[k];
+}
+/* Road times from whichever service is set up: Google first (if on), then OpenRouteService. */
+async function roadMatrix(o,d){
+  if(gRoutesOn()){try{return await gMatrix(o,d)}catch(e){gFail(e);if(!routeCfg().key)throw e}}
+  return orsMatrix(o,d);
+}
+async function roadRoute(a,b){
+  const k=pk(a)+">"+pk(b);if(RG[k])return RG[k];if(routeMiss.has("g:"+k))return null;
+  if(gRoutesOn()){try{return await gRoute(a,b)}catch(e){gFail(e);if(!routeCfg().key)throw e}}
+  return orsRoute(a,b);
+}
+/* Drop drive times that shouldn't be used: Google ones older than 30 days, and (when keep is given) every time
+   not of that kind, so switching services or the traffic option looks the times up again. */
+function gPurge(keep){
+  let n=0;const old=v=>dayNum()-(v||0)>=G_KEEP_DAYS;
+  for(const [k,v] of Object.entries(RC)){const src=v[2]||"ors";if((src!=="ors"&&old(v[3]))||(keep&&src!==keep)){delete RC[k];n++}}
+  for(const [k,v] of Object.entries(RG)){const src=v.src||"ors";if((src!=="ors"&&old(v.d))||(keep&&src!==keep)){delete RG[k];n++}}
+  for(const [k,v] of Object.entries(geoCache))if(k.startsWith("g|")&&(!v||old(v.d)))delete geoCache[k];
+  routeMiss.clear();if(n)rcSave();return n;
+}
+try{gPurge();lsSet("crew_geo",geoCache)}catch(e){}
+const gCount=()=>Object.values(RC).filter(v=>v[2]==="g"||v[2]==="gt").length;
+/* Workers whose home spot came from Google more than 30 days ago: look them up again (keep the old spot if nothing is found). */
+async function gRefreshOld(){
+  if(!gGeoOn()||geoBusy)return;
+  const old=roster.workers.filter(w=>w.geoSrc==="Google"&&(w.address||"").trim()&&Date.now()-(w.geoAt||0)>G_KEEP_DAYS*864e5);
+  let n=0;
+  for(const w of old){let r=null;try{r=await geocodeAddress(w.address)}catch(e){break}
+    if(r){w.lat=r.lat;w.lng=r.lng;w.geoNote=geoNoteFor(r);w.geoLabel=String(r.label||"").slice(0,300);geoStamp(w,r);n++}else w.geoAt=Date.now()}
+  if(old.length){save("roster");if(n)render();logEvent("google-refresh",`${n} of ${old.length} worker spots looked up again`)}
+}
+function geoStamp(o,r){if(r&&r.src==="Google"){o.geoSrc="Google";o.geoAt=Date.now()}else{delete o.geoSrc;delete o.geoAt}}
 /* Before building crews: everyone → every job, and every lead → everyone (for pickups). */
 async function warmBeforeSolve(){
   if(!routeReady()||Date.now()<routePauseUntil)return;
@@ -1219,9 +1386,9 @@ async function warmBeforeSolve(){
   const leads=ppl.filter(w=>w.lead);
   const need=(os,ds)=>os.filter(o=>ds.some(d=>pk(o)!==pk(d)&&!RC[pk(o)+">"+pk(d)]&&!routeMiss.has(pk(o)+">"+pk(d))));
   try{
-    const a=need(ppl,jobs);if(a.length)await orsMatrix(a,jobs);
-    const b=need(leads,ppl);if(b.length)await orsMatrix(b,ppl);
-    const c=need(ppl,leads);if(c.length)await orsMatrix(c,leads);
+    const a=need(ppl,jobs);if(a.length)await roadMatrix(a,jobs);
+    const b=need(leads,ppl);if(b.length)await roadMatrix(b,ppl);
+    const c=need(ppl,leads);if(c.length)await roadMatrix(c,leads);
     routeLastErr="";
   }catch(e){routeLastErr=routeErrText(e);routePauseUntil=Date.now()+(e.message==="limit"?6*36e5:60000)}
 }
@@ -1249,14 +1416,15 @@ async function warmPlans(){
   try{
     for(let round=0;round<2;round++){
       const {pairs,geo}=planPairs();
-      for(const [L,j] of geo){if(await orsRoute(L,j))got++}
+      for(const [L,j] of geo){if(await roadRoute(L,j))got++}
       if(!geo.length&&!pairs.length)break;
       if(pairs.length){
         // group by origin so each request is small
         const byO=new Map();pairs.forEach(([a,b])=>{const k=pk(a);if(!byO.has(k))byO.set(k,{o:a,ds:[]});byO.get(k).ds.push(b)});
         const allD=uniqPts(pairs.map(p=>p[1]));const allO=uniqPts(pairs.map(p=>p[0]));
-        if(allO.length*allD.length<=3500)got+=await orsMatrix(allO,allD);
-        else for(const {o,ds} of byO.values())got+=await orsMatrix([o],ds);
+        // Google charges per pair, so ask it only for the pairs needed; OpenRouteService takes one big request
+        if(!gRoutesOn()&&allO.length*allD.length<=3500)got+=await roadMatrix(allO,allD);
+        else for(const {o,ds} of byO.values())got+=await roadMatrix([o],ds);
       }
     }
     routeLastErr="";
@@ -1914,6 +2082,7 @@ function rResults(){
   if(!prob&&!sk.length)h+=`<div class="good">Every truck has a lead and a full crew, with no conflicts.</div>`;
   h+=tempBanner(free.length);
   if(routeLastErr)h+=`<div class="warn">${esc(routeLastErr)}${onClaudePage()?"":` <a href="#" data-act="goRoute">Open Road drive times</a>`}</div>`;
+  if(gLastErr&&gLastErr!==routeLastErr)h+=`<div class="warn">${esc(gLastErr)} <a href="#" data-act="goGoogle">Open Google Maps settings</a></div>`;
   else if(warmBusy)h+=`<div class="small muted" style="margin-top:6px">Getting road drive times…</div>`;
   if(anyEst)h+=`<div class="small muted" style="margin-top:6px">≈ = estimated (straight line at ${esc(S().avgMph)} mph). ${routeReady()?"Road times are on the way or unavailable for that spot.":`Add a free OpenRouteService key in <a href="#" data-act="goRoute">Settings → Road drive times</a> for real road times.`}</div>`;
   h+=rMap(jobs);
@@ -2024,6 +2193,29 @@ function rRouteSettings(){
   <div class="row" style="margin-top:10px"><button class="b p" data-act="routeSave">Save</button><button class="b" data-act="routeTest" ${c.key?"":"disabled"}>Test</button>${c.key?`<button class="b" data-act="routeRemove" style="color:var(--bad)">Remove key</button>`:""}${n?`<button class="b small" data-act="routeClear">Forget saved times</button>`:""}</div>
   <p class="small muted" style="margin-bottom:0">Free plan: plenty for a daily schedule (a normal day uses a handful of requests; times are remembered). No live traffic. Works on the website and downloaded versions, not on the shared Claude page.</p></div>`;
 }
+function rGoogleSettings(){
+  const c=gCfg(),n=gCount(),web=location.protocol!=="file:";
+  const box=(f,on,label)=>`<label class="row small" style="margin-top:6px"><input type="checkbox" id="g_${f}" data-gset="${f}" ${on?"checked":""}> ${label}</label>`;
+  return `<div class="card" id="googleCard"><h2>🗺 Google Maps <span class="muted small">(optional, paid)</span></h2>
+  <p class="small muted">Use Google for addresses the free lookups can't match, and for drive times (with traffic if you like). Without a Google key the app uses the free services above. The key is saved only on this device and never goes into a backup. Only addresses (for lookups) and map coordinates (for drive times) are sent — never names or phone numbers.</p>
+  ${c.key?`<div class="good">Google key saved on this device (…${esc(c.key.slice(-4))})${n?` · ${n} Google drive time${n===1?"":"s"} remembered (kept 30 days)`:""}</div>`:`<div class="muted small">No Google key — using the free services.</div>`}
+  ${gLastErr?`<div class="bad">${esc(gLastErr)}</div>`:""}
+  ${!web&&c.key?`<div class="warn">This is the downloaded copy. A key locked to the website won't work here, so this copy may use the free services instead.</div>`:""}
+  <label class="f">Google Maps key</label><input type="text" id="gKey" placeholder="${c.key?"Paste a new key to replace it":"Paste your key (starts with AIza…)"}" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc">
+  ${box("geo",c.geo!==false,"Use Google for addresses the free lookups can't match")}
+  ${box("routes",c.routes!==false,"Use Google for drive times (instead of OpenRouteService)")}
+  ${box("traffic",!!c.traffic,"Include traffic at the morning drive time (about twice the cost per lookup)")}
+  <div class="row" style="margin-top:10px"><button class="b p" data-act="gSave">Save</button><button class="b" data-act="gTest" ${c.key?"":"disabled"}>Test</button>${c.key?`<button class="b" data-act="gRemove" style="color:var(--bad)">Remove key</button>`:""}</div>
+  <details class="hsec" id="gHow"><summary>How to get a Google key (about 10 minutes)</summary><ol class="small" style="padding-left:20px">
+  <li>Go to <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a>, sign in, and create a project called “Crew Scheduler”.</li>
+  <li><b>Billing</b>: add a card (Google requires one). Then <b>Billing → Budgets &amp; alerts</b>: set a $5 budget so you get an email if it ever costs anything.</li>
+  <li><b>APIs &amp; Services → Library</b>: turn on <b>Geocoding API</b>, <b>Routes API</b> and <b>Maps JavaScript API</b>.</li>
+  <li><b>APIs &amp; Services → Credentials → Create credentials → API key</b>.</li>
+  <li>Edit the key. Under <b>Application restrictions</b> pick <b>Websites</b> and add <code>https://maynard4307.github.io/*</code>. Under <b>API restrictions</b> pick those three APIs. Save.</li>
+  <li>Optional: <b>APIs &amp; Services → Routes API → Quotas</b>: set a daily cap.</li>
+  <li>Copy the key, paste it above, tap <b>Save</b>, then <b>Test</b>.</li></ol>
+  <p class="small muted">Cost: each Google service has a free amount every month (about 10,000 address lookups and 10,000 drive times; about 5,000 with traffic). A normal month for one crew office should stay inside that, or cost a few dollars with traffic on. Google only allows keeping its results for 30 days, so the app looks them up again after that.</p></details></div>`;
+}
 function rPairs(){
   const ws=[...roster.workers].sort((a,b)=>a.name.localeCompare(b.name));
   const sel=id=>`<select id="${id}" class="grow"><option value="">Choose…</option>${ws.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select>`;
@@ -2036,7 +2228,7 @@ function rPairs(){
 function rSettings(){
   const s=S();
   return `<div class="card"><h2 style="margin-top:0">⚙ Settings</h2><p class="small muted">Things you set once. The daily work is on <b>Today</b>; people and who works with whom are on <b>Workers</b>.</p>
-  <div class="jump"><button class="chip" data-act="jump" data-to="rulesCard">Scheduling rules</button><button class="chip" data-act="jump" data-to="tempCard">Temp agency</button><button class="chip" data-act="jump" data-to="routeCard">Road drive times</button><button class="chip" data-act="jump" data-to="aiCard">AI assistant</button><button class="chip" data-act="jump" data-to="jobTextCard">Plain-English jobs</button><button class="chip" data-act="jump" data-to="backupCard">Backup &amp; restore</button><button class="chip" data-act="jump" data-to="helpCard">Help</button><button class="chip" data-act="jump" data-to="deleteCard">Delete data</button></div></div>
+  <div class="jump"><button class="chip" data-act="jump" data-to="rulesCard">Scheduling rules</button><button class="chip" data-act="jump" data-to="tempCard">Temp agency</button><button class="chip" data-act="jump" data-to="routeCard">Road drive times</button><button class="chip" data-act="jump" data-to="googleCard">Google Maps</button><button class="chip" data-act="jump" data-to="aiCard">AI assistant</button><button class="chip" data-act="jump" data-to="jobTextCard">Plain-English jobs</button><button class="chip" data-act="jump" data-to="backupCard">Backup &amp; restore</button><button class="chip" data-act="jump" data-to="helpCard">Help</button><button class="chip" data-act="jump" data-to="deleteCard">Delete data</button></div></div>
   <div class="card" id="rulesCard"><h2>Scheduling rules</h2>
   <div class="row"><label class="f grow" style="margin:0">Default people per truck (lead + workers)</label><input type="number" min="1" max="20" data-set="defaultCrew" value="${s.defaultCrew}"></div>
   <div class="row" style="margin-top:8px"><label class="f grow" style="margin:0"><b>Max distance from crew lead's home to job</b>, miles (0 = no limit). Set a different limit on any lead in their Workers profile.</label><input type="number" min="0" max="500" data-set="maxLeadMiles" value="${s.maxLeadMiles||0}"></div>
@@ -2051,7 +2243,7 @@ function rSettings(){
   <label class="row small" style="margin-bottom:6px"><input type="checkbox" data-set="leadsAsHelpers" ${s.leadsAsHelpers?"checked":""}> If there are spare leads, let them fill worker spots (their truck stays parked)</label>
   <label class="row small"><input type="checkbox" data-set="extraTruck" ${s.extraTruck?"checked":""}> If a job has a spare lead, let them bring their own truck as an extra truck when they'd drive to the job alone anyway, or when it saves the crew at least ${EXTRA_TRUCK_MIN} min of driving</label></div>`
   +rTempSettings()
-  +`<h3 class="secHd">Connections</h3>`+rRouteSettings()+rAISettings()+rJobTextSettings()
+  +`<h3 class="secHd">Connections</h3>`+rRouteSettings()+rGoogleSettings()+rAISettings()+rJobTextSettings()
   +`<h3 class="secHd">Your data</h3>`+rBackupCard()
   +rHelpCard()
   +rDeleteCard();
@@ -2925,7 +3117,7 @@ async function supportPack(){
   const env={appVersion:APP_VERSION,savedSpots:Object.keys(places).length,censusReachable:!censusDown,packedAt:now.toISOString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,userAgent:navigator.userAgent,
     screen:`${screen.width}x${screen.height} @${devicePixelRatio}x`,where:location.protocol==="file:"?"local file":location.host||"claude page",
     storage:dbOK?"Claude account":"this device",localStorage:ls,saveFailed,storagePersisted,lastBackup:backupInfo().at||null,storageChars:(()=>{try{return Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith("crew_")).map(k=>[k,localStorage.getItem(k).length]))}catch(e){return null}})(),online:navigator.onLine,jszip:!!window.JSZip,
-    aiConfigured:aiReady(),jobText:{on:jtOn(),engine:jtCfg().engine||"auto",gemini:!!jtCfg().geminiKey},routingConfigured:routeReady(),routeCached:Object.keys(RC).length,routeGeoms:Object.keys(RG).length,routeLastErr,aiModel:aiCfg().model||"",history:{loaded:histLoaded,storedIn:histMode,days:HIST.size,first:[...HIST.keys()].sort()[0]||null,last:[...HIST.keys()].sort().pop()||null,pcFile:fileState,pcFileName:fileHandle&&fileHandle.name||null,pcFileLast:fileLast},keysLeftOut:"routing key, Claude key and Gemini key are never packed",counts:{workers:roster.workers.length,leads:roster.workers.filter(w=>w.lead).length,jobs:tonight.jobs.length,jobsWithoutLocation:tonight.jobs.filter(j=>!hasLoc(j)).length,workersWithoutLocation:roster.workers.filter(w=>!hasLoc(w)).length,offToday:tonight.off.length,conflicts:roster.conflicts.length,prefers:roster.prefers.length,cachedLookups:Object.keys(geo).length}};
+    aiConfigured:aiReady(),jobText:{on:jtOn(),engine:jtCfg().engine||"auto",gemini:!!jtCfg().geminiKey},routingConfigured:!!routeCfg().key,google:{keySet:gReady(),addresses:gCfg().geo!==false,driveTimes:gCfg().routes!==false,traffic:!!gCfg().traffic,stoppedThisSession:gDown,lastErr:gLastErr,driveTimesSaved:gCount(),onWebsite:location.protocol!=="file:"},routeCached:Object.keys(RC).length,routeGeoms:Object.keys(RG).length,routeLastErr,aiModel:aiCfg().model||"",history:{loaded:histLoaded,storedIn:histMode,days:HIST.size,first:[...HIST.keys()].sort()[0]||null,last:[...HIST.keys()].sort().pop()||null,pcFile:fileState,pcFileName:fileHandle&&fileHandle.name||null,pcFileLast:fileLast},keysLeftOut:"routing key, Claude key, Gemini key and Google key are never packed",counts:{workers:roster.workers.length,leads:roster.workers.filter(w=>w.lead).length,jobs:tonight.jobs.length,jobsWithoutLocation:tonight.jobs.filter(j=>!hasLoc(j)).length,workersWithoutLocation:roster.workers.filter(w=>!hasLoc(w)).length,offToday:tonight.off.length,conflicts:roster.conflicts.length,prefers:roster.prefers.length,cachedLookups:Object.keys(geo).length}};
   const readme=`Crew Scheduler — support pack
 Made ${now.toLocaleString()} · app version ${APP_VERSION}
 
@@ -2984,8 +3176,8 @@ function rosterBackup(){
     roster:{workers:roster.workers,conflicts:roster.conflicts,prefers:roster.prefers,settings:roster.settings},places,
     history:{days:[...HIST.values()].sort((a,b)=>a.date.localeCompare(b.date))},
     today:{...tonight,names:Object.fromEntries(roster.workers.map(w=>[w.id,w.name]))},
-    roadTimes:RC,device:deviceSettings(),
-    keysLeftOut:{routing:routeReady(),claude:aiReady(),gemini:!!jtCfg().geminiKey}},null,1);
+    roadTimes:Object.fromEntries(Object.entries(RC).filter(([k,v])=>v.length===2)),device:deviceSettings(),   // Google times stay on this device (30-day rule)
+    keysLeftOut:{routing:!!routeCfg().key,claude:aiReady(),gemini:!!jtCfg().geminiKey,google:gReady()}},null,1);
 }
 function workersCSV(){
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
@@ -3160,11 +3352,11 @@ document.addEventListener("click",async e=>{
     case "refindJobs":case "refindWorkers":{
       const isJ=a==="refindJobs",list=isJ?tonight.jobs:roster.workers,odd=list.filter(o=>locWarn(o,isJ?"job":"worker")&&(o.address||o.place));
       if(!odd.length)break;
-      const keep=odd.map(o=>({o,lat:o.lat,lng:o.lng,geoNote:o.geoNote,geoLabel:o.geoLabel}));
+      const keep=odd.map(o=>({o,lat:o.lat,lng:o.lng,geoNote:o.geoNote,geoLabel:o.geoLabel,geoSrc:o.geoSrc,geoAt:o.geoAt}));
       odd.forEach(o=>{o.lat=null;o.lng=null});
       await geocodeMissing(isJ?"jobs":"workers",null,true);
       // a new lookup that isn't better keeps the old spot
-      keep.forEach(k=>{if(!hasLoc(k.o)){Object.assign(k.o,{lat:k.lat,lng:k.lng,geoNote:k.geoNote,geoLabel:k.geoLabel})}});
+      keep.forEach(k=>{if(!hasLoc(k.o)){Object.assign(k.o,{lat:k.lat,lng:k.lng,geoNote:k.geoNote,geoLabel:k.geoLabel});geoStamp(k.o,{src:k.geoSrc});if(k.geoAt)k.o.geoAt=k.geoAt}});
       save(isJ?"tonight":"roster");render();
       const still=list.filter(o=>locWarn(o,isJ?"job":"worker")).length;
       toast(still?`${odd.length-still} fixed — ${still} still need a hand fix (tap to paste the spot)`:`All ${odd.length} fixed`);break;}
@@ -3173,7 +3365,7 @@ document.addEventListener("click",async e=>{
       const isJ=a==="findJobForm";const ad=$(isJ?"#jfAddr":"#wfAddr").value.trim();if(!ad){toast("Type the address first");return}
       el.disabled=true;el.textContent="Looking…";
       try{const r=await geocodeAddress(ad);if(r){$(isJ?"#jfLoc":"#wfLoc").value=r.lat.toFixed(6)+", "+r.lng.toFixed(6);
-        formGeo={lat:r.lat,lng:r.lng,geoNote:geoNoteFor(r),geoLabel:String(r.label||"").slice(0,300)};
+        formGeo={lat:r.lat,lng:r.lng,geoNote:geoNoteFor(r),geoLabel:String(r.label||"").slice(0,300),geoSrc:r.src==="Google"?"Google":"",geoAt:Date.now()};
         const wn=locWarn({lat:r.lat,lng:r.lng,address:ad,geoNote:formGeo.geoNote,geoLabel:formGeo.geoLabel},isJ?"job":"worker");
         const box=$(isJ?"#jfWarn":"#wfWarn");if(box){box.innerHTML=wn?`⚠ ${esc(wn)}. ${esc(LOC_FIX)}`:"";box.classList.toggle("hide",!wn)}
         toast(wn?"⚠ "+wn:(r.exact?"Found: ":"Approx. match: ")+(r.label||"").split(",").slice(0,3).join(","))}else toast("Couldn't find that address — try adding the town and state")}
@@ -3192,7 +3384,7 @@ document.addEventListener("click",async e=>{
       let jid=editingJob;const hadLoc=editingJob!=="new"&&hasLoc(jById(editingJob)||{});
       const fg=c&&formGeo&&Math.abs(c.lat-formGeo.lat)<1e-5&&Math.abs(c.lng-formGeo.lng)<1e-5?formGeo:null;formGeo=null;
       if(editingJob==="new"){pinDay();jid=uid();tonight.jobs.push({id:jid,name,time,address:addr,lat:c?c.lat:null,lng:c?c.lng:null,geoNote:fg?fg.geoNote:(c?"Set by hand":""),geoLabel:fg?fg.geoLabel:"",desc:"",folder:"",crew,trucks,requested,on:true})}
-      else{const j=jById(editingJob);const moved=!c||!hasLoc(j)||Math.abs(c.lat-j.lat)>1e-6||Math.abs(c.lng-j.lng)>1e-6;Object.assign(j,{name,time,address:addr,lat:c?c.lat:null,lng:c?c.lng:null,crew,trucks,requested});if(fg){j.geoNote=fg.geoNote;j.geoLabel=fg.geoLabel}else if(moved){j.geoNote=c?"Set by hand":"";j.geoLabel=""}}
+      else{const j=jById(editingJob);const moved=!c||!hasLoc(j)||Math.abs(c.lat-j.lat)>1e-6||Math.abs(c.lng-j.lng)>1e-6;Object.assign(j,{name,time,address:addr,lat:c?c.lat:null,lng:c?c.lng:null,crew,trucks,requested});if(fg){j.geoNote=fg.geoNote;j.geoLabel=fg.geoLabel;geoStamp(j,{src:fg.geoSrc})}else if(moved){j.geoNote=c?"Set by hand":"";j.geoLabel="";geoStamp(j,null)}}
       if(c&&!fg&&addr&&placeSave(addr,c.lat,c.lng,name))toast("Saved — this spot will be used next time for "+addr.split(",")[0]);
       if(!c&&addr&&hadLoc)placeForget(addr);   // location cleared on purpose: look it up fresh
       if(formAI){const j=jById(jid);if(j){j.avoid=[...new Set([...(j.avoid||[]),...formAI.avoid])].filter(x=>!(j.requested||[]).includes(x));if(formAI.note)j.aiNote=formAI.note}formAI=null}
@@ -3224,12 +3416,31 @@ document.addEventListener("click",async e=>{
         if(was){const now=where();const moved=[...new Set([...Object.keys(was),...Object.keys(now)])].filter(k=>was[k]!==now[k]&&wById(k));
           toast(moved.length?`Rebuilt — ${moved.length} ${moved.length>1?"people":"person"} changed: ${moved.slice(0,6).map(k=>`${wById(k).name} → ${now[k]&&jById(now[k])?jById(now[k]).name:"not assigned"}`).join("; ")}${moved.length>6?"…":""}`:"Rebuilt — everyone stayed where they were")}},20);break;}
     case "goRoute":goSettings("routeCard");break;
+    case "goGoogle":goSettings("googleCard");break;
     case "goTemp":goSettings("tempCard");break;
     case "agAdd":{S().agencies=S().agencies||[];S().agencies.push({id:uid(),name:"",address:"",phone:"",note:"",lat:null,lng:null,geoLabel:""});save("roster");render();setTimeout(()=>{const l=[...document.querySelectorAll('[data-agf=name]')].pop();if(l)l.focus()},0);break}
     case "agDel":{const a=(S().agencies||[]).find(x=>x.id===el.dataset.id);if(!a)break;if((a.name||a.address||a.phone)&&!await ask(`Remove ${a.name||"this agency"}?`,"Remove"))break;S().agencies=S().agencies.filter(x=>x.id!==a.id);save("roster");render();break}
     case "routeSave":{const k=$("#routeKey").value.trim();if(!k){toast("Paste the key first");return}routeSetCfg({key:k});routePauseUntil=0;routeLastErr="";routeMiss.clear();logEvent("route-setup","saved key");render();toast("Road drive times turned on — rebuild crews to use them");break;}
     case "routeRemove":if(await ask("Remove the OpenRouteService key from this device? Times will be estimated.","Remove")){routeSetCfg({});render();toast("Key removed")}break;
     case "routeClear":if(await ask("Forget all remembered drive times? They'll be looked up again as needed.","Forget")){for(const k in RC)delete RC[k];for(const k in RG)delete RG[k];routeMiss.clear();rcSave();render();toast("Saved drive times cleared")}break;
+    case "gSave":{const k=$("#gKey").value.trim(),c=gCfg();if(!k&&!c.key){toast("Paste the key first");return}
+      if(k&&!/^[\w-]{20,}$/.test(k)){toast("That doesn't look like a Google key (they start with AIza…)");return}
+      const reload=k&&c.key&&k!==c.key&&!!(window.google&&window.google.maps);if(k)c.key=k;c.geo=c.geo!==false;c.routes=c.routes!==false;c.traffic=!!c.traffic;
+      gSetCfg(c);gDown=false;gLastErr="";routePauseUntil=0;routeLastErr="";
+      if(gRoutesOn())gPurge(gKind());   // drive times from now on come from Google
+      logEvent("google-setup","saved key / options");render();toast(reload?"New key saved — close and reopen the app so address lookups use it":"Google Maps turned on — rebuild crews to use Google drive times");break;}
+    case "gRemove":if(await ask("Remove the Google key from this device? The free services will be used again, and Google drive times are forgotten.","Remove")){const c=gCfg();delete c.key;gSetCfg(c);gDown=false;gLastErr="";gPurge("ors");render();toast("Google key removed")}break;
+    case "gTest":{el.disabled=true;el.textContent="Testing…";gDown=false;gLastErr="";const out=[];
+      if(gCfg().geo===false)out.push("Addresses: off");
+      else try{const rs=await (async()=>{delete geoCache["g|100 hay st, fayetteville, nc 28301"];return googleGeo("100 Hay St, Fayetteville, NC 28301")})();
+        out.push(rs&&rs.length?"✅ Addresses: "+rs[0].label.split(",").slice(0,2).join(","):rs?"Addresses: connected, nothing found":"❌ Addresses: "+(gLastErr||"failed"))}
+      catch(e){out.push("❌ Addresses: "+(G_ERR[e.message]||e.message))}
+      gDown=false;const le=gLastErr;gLastErr="";
+      try{const j=await gPost("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix",{origins:[{waypoint:gWp({lat:35.0527,lng:-78.8784})}],destinations:[{waypoint:gWp({lat:34.981,lng:-79.2242})}],travelMode:"DRIVE",routingPreference:gPref()},"originIndex,destinationIndex,duration,distanceMeters,condition");
+        const e=Array.isArray(j)&&j[0];out.push(e&&e.duration?`✅ Drive times${gCfg().traffic?" (with traffic)":""}: Fayetteville → Raeford ${fmtDur(parseFloat(e.duration)/60)}, ${fmtMi((e.distanceMeters||0)/1609.344)} mi`:"Drive times: connected, no route came back")}
+      catch(e){out.push("❌ Drive times: "+(G_ERR[e.message]||e.message))}
+      gLastErr=out.some(x=>x.startsWith("❌"))?(le||""):"";if(!gLastErr)gDown=false;
+      logEvent("google-test",out.join(" | "));toast(out.join(" · "),{ms:12000});render();break;}
     case "routeTest":{el.disabled=true;el.textContent="Testing…";
       try{const j=await ors("/v2/matrix/driving-car",{locations:[[-78.8784,35.0527],[-79.2242,34.981]],sources:[0],destinations:[1],metrics:["duration","distance"],units:"mi"});
         const m=j.durations?.[0]?.[0],d=j.distances?.[0]?.[0];routePauseUntil=0;routeLastErr="";toast(m!=null?`✅ Working — Fayetteville → Raeford: ${fmtDur(m/60)}, ${fmtMi(d)} mi`:"Connected, but no route came back")}
@@ -3298,9 +3509,9 @@ document.addEventListener("click",async e=>{
       const data={name,address:$("#wfAddr").value.trim(),lat:c?c.lat:null,lng:c?c.lng:null,phone:$("#wfPhone").value.trim(),lead:$("#wfLead").checked,active:$("#wfActive").checked,maxMiles:Math.max(0,parseFloat($("#wfMax").value)||0)};
       let wid=editingWorker;
       const fg=c&&formGeo&&Math.abs(c.lat-formGeo.lat)<1e-5&&Math.abs(c.lng-formGeo.lng)<1e-5?formGeo:null;formGeo=null;
-      if(fg){data.geoNote=fg.geoNote;data.geoLabel=fg.geoLabel}
+      if(fg){data.geoNote=fg.geoNote;data.geoLabel=fg.geoLabel;if(fg.geoSrc){data.geoSrc="Google";data.geoAt=Date.now()}}
       let handSet=false;const hadLoc=editingWorker!=="new"&&hasLoc(wById(editingWorker)||{});
-      if(editingWorker==="new"){wid=uid();roster.workers.push({id:wid,...data})}else{const ow=wById(editingWorker);if(!fg&&c&&hasLoc(ow)&&(Math.abs(c.lat-ow.lat)>1e-6||Math.abs(c.lng-ow.lng)>1e-6)){data.geoNote="Set by hand";data.geoLabel="";handSet=true}Object.assign(ow,data)}
+      if(editingWorker==="new"){wid=uid();roster.workers.push({id:wid,...data})}else{const ow=wById(editingWorker);if(!fg&&c&&hasLoc(ow)&&(Math.abs(c.lat-ow.lat)>1e-6||Math.abs(c.lng-ow.lng)>1e-6)){data.geoNote="Set by hand";data.geoLabel="";handSet=true}if(!data.geoSrc&&(fg||handSet)){delete ow.geoSrc;delete ow.geoAt}Object.assign(ow,data)}
       if(handSet&&data.address)placeSave(data.address,c.lat,c.lng,name);
       if(!c&&data.address&&hadLoc)placeForget(data.address);
       editingWorker=null;formDirty=false;save("roster");render();
@@ -3359,6 +3570,9 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",e=>{
   const el=e.target;
   if(el.id==="schedDate"){if(isDayKey(el.value))setScheduleDay(el.value);return}
+  if(el.dataset.gset){const c=gCfg(),f=el.dataset.gset;c[f]=el.checked;gSetCfg(c);gDown=false;gLastErr="";
+    if((f==="traffic"||f==="routes")&&gReady())gPurge(gRoutesOn()?gKind():"ors");   // look drive times up again the new way
+    render();return}
   if(el.classList.contains("histNote")){const d=el.dataset.d,i=+el.dataset.i;const v=el.value.trim();const j=HIST.get(d).jobs[i];if((j.note||"")!==v)histEdit(d,c=>{c.jobs[i].note=v},`${j.name}: note “${v}”`);return}
   if(el.id==="histLoad"){const f=el.files[0];if(!f)return;f.text().then(t=>{const d=JSON.parse(t);const days=d.days||(d.history&&d.history.days)||[];const n=mergeHistory(days);render();toast(n?`Loaded ${n} day(s) of history`:"Nothing new in that file")}).catch(()=>toast("That isn't a Crew Scheduler history file"));return}
   if(el.dataset.act==="jobCrew"){const j=jById(el.dataset.id);j.crew=Math.max(1,Math.min(20,Math.round(+el.value)||1));save("tonight");setTimeout(render,0);return}
@@ -3398,6 +3612,7 @@ $("#appVer").textContent="v"+APP_VERSION;
 render();
 initDB();
 histInit();
+setTimeout(()=>gRefreshOld().catch(()=>{}),8000);
 </script>
 </body>
 </html>
