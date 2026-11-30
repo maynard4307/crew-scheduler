@@ -362,7 +362,7 @@ END:VCALENDAR`;
     const store=await pS.evaluate(()=>STORE);
     ok(used.every(k=>store[k]),'every localStorage key the app uses is listed in STORE (backup/pack decision made)',used.filter(k=>!store[k]));
     // every field on the Settings tab is a scheduling setting (roster.settings) or a known device setting
-    const SETTINGS_FIELDS={aiModel:'crew_ai.model',aiAuto:'crew_ai.autoNotes',jtOn:'crew_jobtext.on',jtEngine:'crew_jobtext.engine',jtModel:'crew_jobtext.geminiModel',routeKey:'KEY',aiKey:'KEY',jtKey:'KEY'};
+    const SETTINGS_FIELDS={aiModel:'crew_ai.model',aiAuto:'crew_ai.autoNotes',jtOn:'crew_jobtext.on',jtEngine:'crew_jobtext.engine',jtModel:'crew_jobtext.geminiModel',routeKey:'KEY',aiKey:'KEY',jtKey:'KEY',gKey:'KEY',g_geo:'crew_google.geo',g_routes:'crew_google.routes',g_traffic:'crew_google.traffic'};
     r=await pS.evaluate(()=>{loadSample();roster.settings.tempAgency=true;roster.settings.agencies=[{id:"ag1",name:"Labor Co",address:"1 Main St",phone:"910",note:"n",lat:35,lng:-79,geoLabel:""}];save("roster");tab="settings";render();
       document.querySelectorAll('details').forEach(d=>d.open=true);
       return [...document.querySelectorAll('#app input,#app select,#app textarea')].map(e=>({id:e.id,set:e.dataset.set||'',agf:e.dataset.agf||'',type:e.type}))});
@@ -515,6 +515,74 @@ END:VCALENDAR`;
       await pC.click('.modalbg [data-r=c]');
     }
     ok(pC.errs.length===0,'no script errors (calendar paste)',pC.errs);await pC.context().close();
+  }
+
+  // ---------- 19. Google Maps (optional key): addresses the free services miss, drive times, traffic, errors (Nov 30) ----------
+  {
+    const pG=await open();await closeModalIfAny(pG);
+    const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST, GET, OPTIONS'};
+    const calls={js:0,matrix:[],route:0,ors:0};let routesMode='ok';
+    // Maps JavaScript API stand-in: a Geocoder that knows one Raeford address
+    await pG.route(/maps\.googleapis\.com\/maps\/api\/js/,r=>{calls.js++;r.fulfill({status:200,contentType:'text/javascript',body:`
+      window.google={maps:{importLibrary:async n=>({Geocoder:class{async geocode(q){window.__gq=(window.__gq||0)+1;
+        if(/Oak St/i.test(q.address))return {results:[{formatted_address:"412 Oak St, Raeford, NC 28376, USA",geometry:{location:{lat:()=>34.9813,lng:()=>-79.2242},location_type:"ROOFTOP"},
+          address_components:[{short_name:"412",types:["street_number"]},{short_name:"28376",types:["postal_code"]}]}]};
+        const e=new Error("ZERO_RESULTS");e.code="ZERO_RESULTS";throw e}}})}};
+      setTimeout(()=>window.__crewGm&&window.__crewGm(),0);`})});
+    await pG.route(/routes\.googleapis\.com/,r=>{
+      if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:CORS});
+      if(routesMode==='referer')return r.fulfill({status:403,headers:CORS,contentType:'application/json',body:'{"error":{"code":403,"message":"Requests from referer <empty> are blocked.","status":"PERMISSION_DENIED"}}'});
+      const body=JSON.parse(r.request().postData()||'{}');
+      if(/computeRouteMatrix/.test(r.request().url())){calls.matrix.push(body);const out=[];
+        body.origins.forEach((o,i)=>body.destinations.forEach((d,k)=>out.push({...(i?{originIndex:i}:{}),...(k?{destinationIndex:k}:{}),duration:"900s",distanceMeters:16093,condition:"ROUTE_EXISTS"})));
+        return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify(out)})}
+      calls.route++;return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({routes:[{duration:"1200s",distanceMeters:32186,polyline:{encodedPolyline:"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}]})});
+    });
+    await pG.route(/openrouteservice\.org/,r=>{if(r.request().method()==='POST')calls.ors++;r.abort()});
+    await pG.route(/nominatim\.openstreetmap\.org/,r=>r.fulfill({status:200,headers:CORS,contentType:'application/json',body:'[]'}));
+    await pG.evaluate(()=>{loadSample();routeSetCfg({key:"ORSKEY"});tab="settings";render()});
+    ok(await pG.locator('#googleCard').count()===1,'Settings has a Google Maps card');
+    await pG.fill('#gKey','AIzaTESTKEY_1234567890abcdef');await pG.click('[data-act=gSave]');
+    r=await pG.evaluate(()=>({c:lsGet("crew_google"),ready:gReady(),routes:gRoutesOn()}));
+    ok(r.c.key==='AIzaTESTKEY_1234567890abcdef'&&r.ready&&r.routes,'saving the Google key turns on Google addresses and drive times',r);
+    // address the free services can't find → Google, kept in the typed town, marked as Google
+    r=await pG.evaluate(async()=>{const x=await geocodeAddress("412 Oak St, Raeford, NC 28376");const again=await geocodeAddress("412 Oak St, Raeford, NC 28376");return {x,gq:window.__gq}});
+    ok(r.x&&r.x.src==='Google'&&r.x.exact&&Math.abs(r.x.lat-34.9813)<1e-4,'an address the free lookups miss is found by Google',r.x);
+    ok(r.gq===1,'a Google lookup is remembered, not paid for twice',r.gq);
+    r=await pG.evaluate(async()=>{const x=await geocodeAddress("1 Nowhere Rd, Raeford, NC 28376");return {x:!!x,gq:window.__gq}});
+    ok(r.gq===2,'Google is asked once per address, not once per search variant',r);
+    // a found worker is stamped Google and looked up again after 30 days
+    r=await pG.evaluate(async()=>{const w=roster.workers[0];w.address="412 Oak St, Raeford, NC 28376";w.lat=null;w.lng=null;await geocodeMissing("workers",w.id,true);return {src:w.geoSrc,at:!!w.geoAt,note:w.geoNote}});
+    ok(r.src==='Google'&&r.at&&/Google/.test(r.note),'a worker placed by Google is marked so it can be refreshed after 30 days',r);
+    // drive times come from Google, not OpenRouteService; only the pairs needed
+    r=await pG.evaluate(async()=>{for(const k in RC)delete RC[k];routeMiss.clear();await warmBeforeSolve();const vs=Object.values(RC);
+      return {n:vs.length,g:vs.filter(v=>v[2]==="g").length,err:routeLastErr}});
+    ok(r.n>0&&r.n===r.g&&!r.err,'drive times come from Google when it is on',r);
+    ok(calls.ors===0&&calls.matrix.length>0&&calls.matrix.every(b=>b.origins.length<=25&&b.destinations.length<=25&&b.routingPreference==='TRAFFIC_UNAWARE'),'Google matrix requests stay within 25 × 25, no traffic by default',calls.matrix.map(b=>[b.origins.length,b.destinations.length,b.routingPreference]));
+    r=await pG.evaluate(async()=>{solve();await warmPlans();const k=Object.keys(RG)[0];return {route:k&&RG[k],bk:JSON.parse(rosterBackup())}});
+    ok(calls.route>0&&r.route&&r.route.src==='g'&&r.route.pts.length===3&&Math.round(r.route.min)===20,'lead routes come from Google (line decoded)',r.route);
+    ok(Object.values(r.bk.roadTimes).every(v=>v.length===2)&&!JSON.stringify(r.bk).includes('AIzaTEST')&&r.bk.keysLeftOut.google===true,'Google drive times and the Google key stay out of the backup');
+    ok(r.bk.device.crew_google&&r.bk.device.crew_google.routes===true&&r.bk.device.crew_google.geo===true,'backup carries the Google switches',r.bk.device);
+    // traffic switch: old times forgotten, new requests ask for traffic
+    await pG.evaluate(()=>{tab="settings";render()});
+    await pG.check('#g_traffic');
+    r=await pG.evaluate(async()=>{const before=gCount();routeMiss.clear();await warmBeforeSolve();return {before,after:Object.values(RC).filter(v=>v[2]==="gt").length,g:Object.values(RC).filter(v=>v[2]==="g").length}});
+    ok(r.before===0&&r.after>0&&r.g===0,'turning traffic on looks drive times up again with traffic',r);
+    ok(calls.matrix[calls.matrix.length-1].routingPreference==='TRAFFIC_AWARE','traffic requests ask Google for traffic');
+    // 30-day rule
+    r=await pG.evaluate(()=>{const k=Object.keys(RC).find(k=>RC[k][2]==="gt");RC[k][3]-=31;gPurge();return !RC[k]});
+    ok(r,'Google drive times older than 30 days are dropped');
+    // Google refuses (key locked to another site): say why, fall back to OpenRouteService, stop asking this session
+    routesMode='referer';
+    r=await pG.evaluate(async()=>{for(const k in RC)delete RC[k];routeMiss.clear();await warmBeforeSolve();tab="tonight";render();
+      return {down:gDown,err:gLastErr,warn:!!document.querySelector('[data-act=goGoogle]')}});
+    ok(r.down&&/website/.test(r.err)&&/OpenRouteService/.test(r.err)&&calls.ors>0,'a refused Google request says why and falls back to OpenRouteService',{...r,ors:calls.ors});
+    // remove key
+    await pG.evaluate(()=>{tab="settings";render()});
+    await pG.click('[data-act=gRemove]');await pG.click('.modalbg [data-r=o]');
+    r=await pG.evaluate(()=>({ready:gReady(),route:routeReady(),c:lsGet("crew_google")}));
+    ok(!r.ready&&r.route,'removing the Google key goes back to OpenRouteService',r);
+    ok(pG.errs.length===0,'no script errors (Google Maps)',pG.errs);await pG.context().close();
   }
 
   // ---------- 14. version and What's new are in step ----------
