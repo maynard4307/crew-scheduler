@@ -2,6 +2,13 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.10-c — Dec 10, 2026
+
+**Fixed**
+- Job addresses on country roads and highways now find the actual house number much more often. The free US Census lookup was being blocked by the browser and is now asked properly; it knows addresses like “313 Cartledge Creek Rd, Rockingham” and “12828 US 501, Aberdeen” that the map services only know as a road.
+- When only the road is found (not the house number), the job now says “Found the road, but not the house number” instead of “Only matched the town center”, and a Google key (if you have one) gets a try first.
+- Jobs already marked in orange: tap Look up again on the Today warning to try them with the better lookup.
+
 ## 2026.12.10-b — Dec 10, 2026
 
 **New**
