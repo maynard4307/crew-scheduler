@@ -165,9 +165,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.11.30-a";
+const APP_VERSION="2026.12.10-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.12.10-a",date:"Dec 10, 2026",fixed:["Google Maps in the downloaded copy: when Google turns the key down, the app now says the real reason (a key locked to the website, a wrong key, Maps JavaScript API not turned on, or the limit reached) instead of always blaming the website lock. A key with no website lock works in the downloaded copy.","A Google key that's turned down no longer leaves address lookups (or the Settings Test button) waiting forever: the app moves on to the free lookups."]},
  {v:"2026.11.30-a",date:"Nov 30, 2026",added:["Google Maps (optional): paste a Google key in Settings → Google Maps. Addresses the free lookups can't match are then looked up with Google, and drive times come from Google instead of OpenRouteService. Tick “Include traffic” for drive times at the morning drive time (costs about twice as much per lookup). Google has a free amount every month that a normal month should stay within. Step-by-step key setup is on the card. Without a key nothing changes.","If Google turns a request down (wrong key, a key locked to the website used in a downloaded copy, or the limit reached), the app says why and goes back to OpenRouteService and the free lookups."]},
  {v:"2026.11.28-c",date:"Nov 28, 2026",added:["Copy jobs page: pick the day. It opens on tomorrow's jobs, with Today and Tomorrow buttons and a date box for any other day. It lists only the jobs on that day, including jobs that started earlier and run several days. Paste it here and that day goes straight to the Check the jobs list, with no second day question. To get this, paste the new script into your Copy jobs project and deploy a new version (Settings → Help → Copy all jobs at once)."]},
  {v:"2026.11.28-b",date:"Nov 28, 2026",added:["Copy jobs page: a small Google page that lists every job on the job calendar with all its details (address, PO/WO#, contacts) at once, so you don't have to click each job. Tap Copy all jobs there, then Paste from calendar here. One-time setup, about 5 minutes: Settings → Help → Copy all jobs at once."],fixed:["Paste from calendar now reads more of the calendar's wording: “(Day 2/5)” that Google adds to multi-day jobs, “(3F/AB)” (3 per truck), “Meeting @ yard name, street address” (the street address is used for the map), “Working: Various Locations” (kept as a note), “PO 3600053334” and “Contact on Site:”."]},
@@ -1240,10 +1241,15 @@ const gGeoOn=()=>gReady()&&gCfg().geo!==false&&!gDown;
 const gRoutesOn=()=>gReady()&&gCfg().routes!==false&&!gDown;
 const gKind=()=>gCfg().traffic?"gt":"g";
 const G_KEEP_DAYS=30,dayNum=()=>Math.floor(Date.now()/864e5);
-let gDown=false,gLastErr="",gLoad=null;
+let gDown=false,gLastErr="",gLoad=null,gMapErr="",gAuthP=null,gAuthRj=null;
+/* The Maps JavaScript API names the real problem only in the console (…MapError), just before gm_authFailure. */
+const G_MAPERR={RefererNotAllowedMapError:"greferer",ApiNotActivatedMapError:"gapioff",ApiTargetBlockedMapError:"gapioff",
+  InvalidKeyMapError:"gbadkey",MissingKeyMapError:"gbadkey",ExpiredKeyMapError:"gbadkey",ProjectDeniedMapError:"gbadkey",DeletedApiProjectMapError:"gbadkey",
+  BillingNotEnabledMapError:"glimit",OverQuotaMapError:"glimit",OverDailyLimitMapError:"glimit"};
 const G_ERR={
   gbadkey:"Google didn't accept the key. Check it in Settings → Google Maps (paste it again from Google Cloud → Credentials).",
-  greferer:"Google turned down the request from this page. A key locked to the website only works on the website (maynard4307.github.io), not in a downloaded copy.",
+  greferer:"Google turned down the request from this page because the key is locked to a website. A key locked to the website (maynard4307.github.io) only works there, not in a downloaded copy. For the downloaded copy, use a key with no website lock.",
+  gfile:"Google didn't accept the key in this downloaded copy. If the key is locked to the website, it only works on the website. Otherwise check the key in Settings → Google Maps and that Maps JavaScript API is turned on.",
   gapioff:"Google says a service isn't turned on for this key. In Google Cloud → APIs & Services → Library, turn on Geocoding API, Routes API and Maps JavaScript API.",
   glimit:"Google's limit for this key was reached (your daily cap, or billing isn't set up).",
   gunreach:"Couldn't reach Google from this browser (offline, or blocked on this network).",
@@ -1267,9 +1273,12 @@ function gMaps(){
   if(window.google&&google.maps&&google.maps.importLibrary)return Promise.resolve(google.maps);
   if(gLoad)return gLoad;
   if(onClaudePage())return Promise.reject(new Error("gunreach"));
+  if(!gAuthP){gAuthP=new Promise((_,rj)=>{gAuthRj=rj});gAuthP.catch(()=>{});
+    const ce=console.error;console.error=function(...a){try{const m=a.map(String).join(" ").match(/\b([A-Z]\w*MapError)\b/);if(m)gMapErr=m[1]}catch(e){}return ce.apply(this,a)};}
   gLoad=new Promise((res,rej)=>{
     window.__crewGm=()=>res(google.maps);
-    window.gm_authFailure=()=>{gFail(new Error(location.protocol==="file:"?"greferer":"gbadkey"));rej(new Error("gbadkey"))};
+    // a refused key: name the real cause if Google gave one; a lookup already waiting is let go (Google never answers it)
+    window.gm_authFailure=()=>{const c=G_MAPERR[gMapErr]||(location.protocol==="file:"?"gfile":"gbadkey");gFail(new Error(c));rej(new Error(c));gAuthRj&&gAuthRj(new Error(c))};
     const s=document.createElement("script");
     s.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(gCfg().key)+"&v=weekly&loading=async&callback=__crewGm";
     s.async=true;s.onerror=()=>{gLoad=null;rej(new Error(navigator.onLine===false?"offline":"gunreach"))};
@@ -1284,7 +1293,8 @@ async function googleGeo(q){
   if(hit&&hit.rs&&dayNum()-(hit.d||0)<G_KEEP_DAYS)return hit.rs;
   let res;
   try{const m=await gMaps();const {Geocoder}=await m.importLibrary("geocoding");
-    res=await new Geocoder().geocode({address:q,componentRestrictions:{country:"US"}})}
+    res=await Promise.race([new Geocoder().geocode({address:q,componentRestrictions:{country:"US"}}),gAuthP||new Promise(()=>{}),
+      new Promise((_,rj)=>setTimeout(()=>rj(new Error("gunreach")),20000))])}
   catch(e){const s=String((e&&(e.code||""))+" "+(e&&e.message||""));
     if(/ZERO_RESULTS/.test(s))res={results:[]};
     else{gFail(new Error(/^g[a-z]+$|^offline$/.test(e&&e.message)?e.message:gCode(0,s)));return null}}
