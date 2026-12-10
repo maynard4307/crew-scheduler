@@ -600,6 +600,27 @@ END:VCALENDAR`;
     ok(pR.errs.length===0,'no script errors (refused Google key, '+name+')',pR.errs);await pR.context().close();
   }
 
+  // ---------- 19c. house numbers on country roads: US Census asked (JSONP), road-only is not "town center" (Dec 10-c) ----------
+  {
+    const pA=await open();await closeModalIfAny(pA);const seen=[];
+    await pA.route(/nominatim\.openstreetmap\.org/,r=>{const q=new URL(r.request().url()).searchParams.get('q');seen.push('n:'+q);
+      const road=/Cartledge|501/.test(q)?[{lat:"34.9532",lon:"-79.7912",display_name:/501/.test(q)?"US 15;US 501, Aberdeen, Moore County, North Carolina, 28387, United States":"Cartledge Creek Road, Rockingham, Richmond County, North Carolina, 28380, United States",address:{postcode:"28380"}}]:[];
+      r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(road)})});
+    await pA.route(/photon\.komoot\.io/,r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"features":[]}'}));
+    await pA.route(/geocoding\.geo\.census\.gov/,r=>{const u=new URL(r.request().url()),q=u.searchParams.get('address'),cb=u.searchParams.get('callback');seen.push('c:'+q);
+      const m=/^313 Cartledge Creek Rd/.test(q)?[{matchedAddress:"313 CARTLEDGE CREEK RD, ROCKINGHAM, NC, 28379",coordinates:{x:-79.7934,y:34.9635},addressComponents:{zip:"28379"}}]
+        :/^12828 US Hwy 501/.test(q)?[{matchedAddress:"12828 US HWY 15/501, ABERDEEN, NC, 28315",coordinates:{x:-79.4282,y:35.0882},addressComponents:{zip:"28315"}}]:[];
+      r.fulfill({status:200,contentType:'application/javascript',body:`/**/${cb}(${JSON.stringify({result:{addressMatches:m}})})`})});
+    r=await pA.evaluate(async()=>{loadSample();const a=await geocodeAddress("313 Cartledge Creek Rd, Rockingham, NC");const b=await geocodeAddress("12828 US 501, Aberdeen, NC");
+      const c=await geocodeAddress("999 Cartledge Creek Rd, Rockingham, NC");const j={address:"999 Cartledge Creek Rd, Rockingham, NC",lat:c.lat,lng:c.lng,geoNote:geoNoteFor(c),geoLabel:c.label};
+      return {a,b,c,warn:locWarn(j,"job"),down:censusDown}});
+    ok(r.a&&r.a.exact&&r.a.src==='US Census'&&Math.abs(r.a.lat-34.9635)<1e-3,'US Census (asked the JSONP way) finds the house number on a country road',r.a);
+    ok(r.b&&r.b.exact&&r.b.src==='US Census'&&/US Hwy 501/.test(r.b.q),'"US 501" is also tried as "US Hwy 501", which the Census knows',r.b);
+    ok(r.c&&r.c.kind==='road'&&!r.c.exact&&/house number/.test(r.warn)&&!/town center/.test(r.warn),'a road-only match says so, not "town center"',{c:r.c,warn:r.warn});
+    ok(!r.down,'Census not marked unreachable when it answers');
+    ok(pA.errs.length===0,'no script errors (Census lookup)',pA.errs);await pA.context().close();
+  }
+
   // ---------- 20. Carried over: four statuses, From yesterday, Keep same crew, offer missing jobs, every day in History (Dec 10-b) ----------
   {
     const pC=await open();await closeModalIfAny(pC);

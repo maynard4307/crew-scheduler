@@ -166,9 +166,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.12.10-b";
+const APP_VERSION="2026.12.10-c";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.12.10-c",date:"Dec 10, 2026",fixed:["Job addresses on country roads and highways now find the actual house number much more often. The free US Census lookup was being blocked by the browser and is now asked properly; it knows addresses like “313 Cartledge Creek Rd, Rockingham” and “12828 US 501, Aberdeen” that the map services only know as a road.","When only the road is found (not the house number), the job now says “Found the road, but not the house number” instead of “Only matched the town center”, and a Google key (if you have one) gets a try first.","Jobs already marked in orange: tap Look up again on the Today warning to try them with the better lookup."]},
  {v:"2026.12.10-b",date:"Dec 10, 2026",added:["New close-out status ➡️ Carried over: the crew worked but the job isn't finished and keeps going the next day. The four statuses are now ✅ Completed, ➡️ Carried over, 🌧 Rained out and ❌ Cancelled, and every one still takes that day's note and crew changes.","When a carried-over or rained-out job is on the next day's jobs, it shows “↩ From yesterday” with that day's status, note, crew and crew changes. Tap Keep same crew to lock the same people to it (tap again to undo).","Nothing gets lost: if a carried-over or rained-out job isn't on the next day's jobs, step 1 lists it with Add (or Add all) and Not coming back.","History: a job that ran several days shows “Day 2 of 3 of this job” with every day's status, note and crew, and links to the other days."]},
  {v:"2026.12.10-a",date:"Dec 10, 2026",fixed:["Google Maps in the downloaded copy: when Google turns the key down, the app now says the real reason (a key locked to the website, a wrong key, Maps JavaScript API not turned on, or the limit reached) instead of always blaming the website lock. A key with no website lock works in the downloaded copy.","A Google key that's turned down no longer leaves address lookups (or the Settings Test button) waiting forever: the app moves on to the free lookups."]},
  {v:"2026.11.30-a",date:"Nov 30, 2026",added:["Google Maps (optional): paste a Google key in Settings → Google Maps. Addresses the free lookups can't match are then looked up with Google, and drive times come from Google instead of OpenRouteService. Tick “Include traffic” for drive times at the morning drive time (costs about twice as much per lookup). Google has a free amount every month that a normal month should stay within. Step-by-step key setup is on the card. Without a key nothing changes.","If Google turns a request down (wrong key, a key locked to the website used in a downloaded copy, or the limit reached), the app says why and goes back to OpenRouteService and the free lookups."]},
@@ -984,6 +985,8 @@ let geoBusy=false;
       few results and keeps the one in the typed town or ZIP and near the crew — never a match far away when a
       closer one exists. Last resort is the ZIP area, then the town center. */
 const geoCache=lsGet("crew_geo")||{};
+// v3 (2026.12.10-c): US Census is now asked; older cached results never had it, so look those addresses up again
+if(Object.keys(geoCache).some(k=>k.startsWith("v2|"))){Object.keys(geoCache).forEach(k=>{if(k.startsWith("v2|"))delete geoCache[k]});try{localStorage.setItem("crew_geo",JSON.stringify(geoCache))}catch(e){}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const places=lsGet("crew_places")||{};   // normalized street address → {lat,lng,name,at}
 const placeKey=a=>{const k=String(a||"").toLowerCase().replace(/,?\s*(usa|united states( of america)?)\s*$/,"").replace(/[^a-z0-9]+/g," ").trim();return /\d/.test(k)&&k.split(" ").length>=3?k:""};
@@ -1002,7 +1005,7 @@ function hwyVariants(a){
   const m=a.match(HWY_RE);if(!m)return [];
   const n=m[2],t=m[1].toUpperCase(),out=[];
   if(t==="NC"||t==="SR"||t.startsWith("STATE"))out.push(`NC Highway ${n}`,`NC ${n}`,`Highway ${n}`);
-  else if(t==="US")out.push(`US Highway ${n}`,`US ${n}`);
+  else if(t==="US")out.push(`US Hwy ${n}`,`US Highway ${n}`,`US ${n}`);   // the Census knows "12828 US Hwy 501", not "US Highway 501"
   else if(t==="I")out.push(`Interstate ${n}`,`I-${n}`);
   else out.push(`NC Highway ${n}`,`US Highway ${n}`,`Highway ${n}`);
   return out.map(v=>a.replace(HWY_RE,v));
@@ -1039,12 +1042,24 @@ async function orsGeo(q){
     label:[p.housenumber&&p.street?p.housenumber+", "+p.street:p.name,p.neighbourhood,p.locality,p.county,p.region,p.postalcode].filter(Boolean).join(", "),
     num:p.layer==="address"&&p.match_type!=="interpolated"?true:p.layer==="address",zip:p.postalcode||"",src:"OpenRouteService"}});
 }
+/* US Census: has house numbers for rural roads the map services don't. Browsers block a plain fetch to it (no CORS
+   headers), so it is asked the JSONP way: a <script> tag with a callback, which the Census geocoder supports. */
+function censusJSONP(q){
+  return new Promise((res,rej)=>{
+    const cb="__crewCensus"+Math.random().toString(36).slice(2),s=document.createElement("script");
+    const done=()=>{clearTimeout(t);try{delete window[cb]}catch(e){window[cb]=undefined}s.remove()};
+    const t=setTimeout(()=>{done();rej(new Error("timeout"))},15000);
+    window[cb]=d=>{done();res(d)};
+    s.onerror=()=>{done();rej(new Error("blocked"))};
+    s.src="https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp&callback="+cb+"&address="+encodeURIComponent(q);
+    document.head.appendChild(s);
+  });
+}
 async function census(q){
   if(censusDown||!/^\d/.test(q))return null;
   try{
-    const r=await fetch("https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=json&address="+encodeURIComponent(q));
-    if(!r.ok)return [];const j=await r.json();
-    return ((j.result&&j.result.addressMatches)||[]).slice(0,5).map(m=>({lat:+m.coordinates.y,lng:+m.coordinates.x,label:m.matchedAddress,num:true,zip:(m.addressComponents&&m.addressComponents.zip)||"",src:"US Census"}));
+    const j=await censusJSONP(q);
+    return ((j&&j.result&&j.result.addressMatches)||[]).slice(0,5).map(m=>({lat:+m.coordinates.y,lng:+m.coordinates.x,label:m.matchedAddress,num:true,zip:(m.addressComponents&&m.addressComponents.zip)||"",src:"US Census"}));
   }catch(e){censusDown=true;logEvent("geocode","US Census lookup not reachable from this browser");return []}
 }
 async function photon(q){
@@ -1055,7 +1070,7 @@ async function photon(q){
 }
 /* All results for one search text, from every service that answers (cached). */
 async function geoAll(q,good){
-  const key="v2|"+q.toLowerCase();
+  const key="v3|"+q.toLowerCase();
   if(geoCache[key])return geoCache[key];
   let out=[],reached=false;
   for(const fn of [nominatim,orsGeo,census,photon]){
@@ -1086,20 +1101,24 @@ async function geocodeAddress(addr){
   const tryGoogle=async()=>{gTried=true;if(!gGeoOn())return null;
     const rs=await googleGeo(String(addr).replace(/\s+/g," ").trim());if(!rs||!rs.length)return null;
     const scored=rs.map(r=>({r,f:geoFit(r,town,zip,"street")})).sort((a,b)=>b.f.score-a.f.score),best=scored[0];
-    if(best.f.ok)return {...best.r,q:addr,kind:"street",exact:best.r.num||!hasStreet};
+    if(best.f.ok)return {...best.r,q:addr,kind:hasStreet&&!best.r.num?"road":"street",exact:best.r.num||!hasStreet};
     if(!fallback||best.f.score>fallback.f.score)fallback={...best,c:{q:addr,kind:"street"}};return null};
   let freeDown=null;   // the free services can't be reached: still try Google (if set up) before giving up
+  let roadHit=null;    // the road in the right town, but no house number: kept while the other spellings and Google get a try
   for(const c of cands){
     if(c.kind!=="street"&&!gTried){const g=await tryGoogle();if(g)return g}
+    if(c.kind!=="street"&&roadHit)return roadHit;
     if(freeDown)continue;
     let rs;try{rs=await geoAll(c.q,r=>geoFit(r,town,zip,c.kind).ok)}catch(e){if(!gGeoOn())throw e;freeDown=e;continue}
     if(!rs.length)continue;
     const scored=rs.map(r=>({r,f:geoFit(r,town,zip,c.kind)})).sort((a,b)=>b.f.score-a.f.score);
     const best=scored[0];
+    if(best.f.ok&&c.kind==="street"&&hasStreet&&!best.r.num){if(!roadHit)roadHit={...best.r,q:c.q,kind:"road",exact:false};continue}
     if(best.f.ok)return {...best.r,q:c.q,kind:c.kind,exact:c.kind==="street"&&(best.r.num||!hasStreet)};
     if(!fallback||best.f.score>fallback.f.score)fallback={...best,c};
   }
   if(!gTried){const g=await tryGoogle();if(g)return g}
+  if(roadHit)return roadHit;
   if(freeDown&&!fallback)throw freeDown;
   return fallback?{...fallback.r,q:fallback.c.q,kind:fallback.c.kind,exact:false}:null;
 }
