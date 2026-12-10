@@ -2,6 +2,12 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.10-a — Dec 10, 2026
+
+**Fixed**
+- Google Maps in the downloaded copy: when Google turns the key down, the app now says the real reason (a key locked to the website, a wrong key, Maps JavaScript API not turned on, or the limit reached) instead of always blaming the website lock. A key with no website lock works in the downloaded copy.
+- A Google key that's turned down no longer leaves address lookups (or the Settings Test button) waiting forever: the app moves on to the free lookups.
+
 ## 2026.11.30-a — Nov 30, 2026
 
 **New**
