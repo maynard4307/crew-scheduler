@@ -600,6 +600,56 @@ END:VCALENDAR`;
     ok(pR.errs.length===0,'no script errors (refused Google key, '+name+')',pR.errs);await pR.context().close();
   }
 
+  // ---------- 20. Carried over: four statuses, From yesterday, Keep same crew, offer missing jobs, every day in History (Dec 10-b) ----------
+  {
+    const pC=await open();await closeModalIfAny(pC);
+    r=await pC.evaluate(async()=>{
+      loadSample();const d1=daysBefore(dayKey(new Date()),1),d2=dayKey(new Date());
+      tonight.day=d1;solve();await saveDayToHistory(true);
+      const J=HIST.get(d1).jobs;const swap=roster.workers.find(w=>!histPeople(J[0]).includes(w.name));
+      await histEdit(d1,c=>{c.jobs[0].status="carry";c.jobs[0].note="poles half set";c.jobs[0].people.push({name:swap.name,kind:"swapin",note:"",at:""});c.jobs[1].status="rain";c.jobs[2].status="done";c.jobs[3].status="cancel"});
+      const all=tonight.jobs.slice();
+      tonight.jobs=[all[0],all[2],all[3]].map(j=>({...j,id:uid()}));tonight.day=d2;tonight.assign=null;tonight.locks={};tonight.off=[];tab="tonight";todayOpen[1]=true;render();
+      const j0=tonight.jobs[0];
+      return {labels:Object.values(STATUS).map(s=>s.label).join(","),from0:!!fromPrev(j0),from2:!!fromPrev(tonight.jobs[1]),from3:!!fromPrev(tonight.jobs[2]),
+        note:document.querySelector('.prevNote')?.innerText||"",missing:carryMissing().map(x=>x.job.name),banner:document.querySelector('#carryBanner')?.innerText||"",
+        crew:prevCrew(HIST.get(d1).jobs[0]).map(c=>c.name),swap:swap.name,d1,d2,name1:all[1].name};
+    });
+    ok(r.labels==='Completed,Carried over,Rained out,Cancelled','four close-out statuses, Carried over second',r.labels);
+    ok(r.from0&&!r.from2&&!r.from3,'only a carried-over / rained-out job shows its earlier day (not Completed or Cancelled)',r);
+    ok(/From yesterday/.test(r.note)&&/Carried over/.test(r.note)&&/poles half set/.test(r.note)&&r.note.includes(r.swap),'From yesterday shows status, note, crew and who was swapped in',r.note);
+    ok(r.crew.includes(r.swap),'the earlier crew counts people swapped in');
+    ok(r.missing.length===1&&r.missing[0]===r.name1&&r.banner.includes(r.name1),'a rained-out job missing from the next day is offered (not cancelled or completed ones)',r);
+    await pC.locator('#carryBanner [data-act=carryAdd]').first().click();await pC.waitForTimeout(200);
+    r=await pC.evaluate(()=>{const j=tonight.jobs[tonight.jobs.length-1];return {n:tonight.jobs.length,carry:j.carry,loc:hasLoc(j),banner:!!document.querySelector('#carryBanner'),missing:carryMissing().length,from:!!fromPrev(j)}});
+    ok(r.n===4&&r.carry&&r.loc&&!r.banner&&!r.missing&&r.from,'Add puts the job back with its map spot and its link to the earlier day',r);
+    // Keep same crew locks the earlier crew to the job, and Build crews keeps them there
+    await pC.locator('.prevNote [data-act=keepCrew]').first().click();await pC.waitForTimeout(100);
+    r=await pC.evaluate(async()=>{const j=tonight.jobs[0];const kept=j.keptCrew.slice();solve();const asg=tonight.assign[j.id]||[];
+      const want=prevCrew(prevDayOf(j).job).map(crewWorker).filter(Boolean).map(w=>w.id);
+      await saveDayToHistory(true);return {kept,asg,want,locked:kept.every(id=>tonight.locks[id]===j.id)}});
+    ok(r.kept.length===r.want.length&&r.locked&&r.kept.every(id=>r.asg.includes(id)),'Keep same crew locks yesterday\'s crew to the job and Build keeps them',r);
+    r=await pC.evaluate(()=>{const j=tonight.jobs[0];keepCrew(j);return {locks:Object.values(tonight.locks).filter(x=>x===j.id).length,kept:j.keptCrew.length}});
+    ok(r.locks===0&&r.kept===0,'tapping again undoes Keep same crew',r);
+    // History: both days of the job linked
+    r=await pC.evaluate(()=>{const d1=daysBefore(dayKey(new Date()),1),d2=dayKey(new Date());const j2=HIST.get(d2).jobs[0];
+      return {prev:j2.prev,days:jobDays(d2,j2).map(x=>x.date),h2:rHistDay(d2),h1:rHistDay(d1),d1}});
+    ok(r.prev&&r.prev.date===r.d1&&r.days.length===2,'the next day\'s History record links to the earlier day',r.prev);
+    ok(/Day 2 of 2 of this job/.test(r.h2)&&/Day 1 of 2 of this job/.test(r.h1)&&/poles half set/.test(r.h2),'History shows every day of the job, with notes',null);
+    // Not coming back: asked once, can be undone; data rides along in the backup
+    r=await pC.evaluate(async()=>{const d1=daysBefore(dayKey(new Date()),1);tonight.jobs=tonight.jobs.filter(j=>!j.carry);render();
+      const before=carryMissing().length;await carrySkip(carryMissing()[0]);const after=carryMissing().length;
+      const B=JSON.parse(rosterBackup());const hd=B.history.days.find(d=>d.date===d1);
+      return {before,after,noReturn:HIST.get(d1).jobs[1].noReturn,bStatus:hd.jobs.map(j=>j.status),bNo:hd.jobs[1].noReturn,bPrev:!!B.history.days.find(d=>d.date===dayKey(new Date())).jobs[0].prev}});
+    ok(r.before===1&&r.after===0&&r.noReturn,'Not coming back stops the offer and is kept in History',r);
+    ok(r.bStatus.includes('carry')&&r.bNo&&r.bPrev,'backup carries Carried over, Not coming back and the day links',r);
+    // the earlier day still open: reminder to close it out
+    r=await pC.evaluate(async()=>{const d1=dayKey(new Date());await histEdit(d1,c=>{c.jobs.forEach(j=>j.status=null)});tonight.day=daysBefore(d1,-1);render();return document.querySelector('#app').innerText});
+    ok(/no status yet[\s\S]*Carried over/.test(r),'scheduling tomorrow reminds to mark today\'s jobs that keep going');
+    ok(pC.errs.length===0,'no script errors (Carried over)',pC.errs);
+    await pC.context().close();
+  }
+
   // ---------- 14. version and What's new are in step ----------
   r=await p.evaluate(()=>({v:APP_VERSION,top:CHANGELOG[0].v,shown:document.querySelector('#appVer').textContent}));
   ok(r.v===r.top&&r.shown==="v"+r.v,'APP_VERSION matches the newest What\'s new entry',r);
