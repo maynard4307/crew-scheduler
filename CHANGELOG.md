@@ -2,6 +2,14 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.10-b — Dec 10, 2026
+
+**New**
+- New close-out status ➡️ Carried over: the crew worked but the job isn't finished and keeps going the next day. The four statuses are now ✅ Completed, ➡️ Carried over, 🌧 Rained out and ❌ Cancelled, and every one still takes that day's note and crew changes.
+- When a carried-over or rained-out job is on the next day's jobs, it shows “↩ From yesterday” with that day's status, note, crew and crew changes. Tap Keep same crew to lock the same people to it (tap again to undo).
+- Nothing gets lost: if a carried-over or rained-out job isn't on the next day's jobs, step 1 lists it with Add (or Add all) and Not coming back.
+- History: a job that ran several days shows “Day 2 of 3 of this job” with every day's status, note and crew, and links to the other days.
+
 ## 2026.12.10-a — Dec 10, 2026
 
 **Fixed**
