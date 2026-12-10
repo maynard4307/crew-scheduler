@@ -51,9 +51,10 @@ h1{font-size:18px;margin:0}
 .cal .d.sel{outline:2px solid var(--accent);outline-offset:-1px}
 .cal .dots{display:flex;flex-wrap:wrap;gap:2px}
 .cal .dot{width:7px;height:7px;border-radius:50%}
-.st-done{background:#16a34a}.st-rain{background:#2563eb}.st-cancel{background:#9ca3af}.st-open{background:#f59e0b}
+.st-done{background:#16a34a}.st-carry{background:#7c3aed}.st-rain{background:#2563eb}.st-cancel{background:#9ca3af}.st-open{background:#f59e0b}
 .stbtn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
-.stbtn.on.done{background:#16a34a;color:#fff;border-color:#16a34a}.stbtn.on.rain{background:#2563eb;color:#fff;border-color:#2563eb}.stbtn.on.cancel{background:#6b7280;color:#fff;border-color:#6b7280}
+.stbtn.on.done{background:#16a34a;color:#fff;border-color:#16a34a}.stbtn.on.carry{background:#7c3aed;color:#fff;border-color:#7c3aed}
+.prevNote{margin-top:4px;padding:6px 8px;border-left:3px solid #7c3aed;background:var(--bg);border-radius:6px}.stbtn.on.rain{background:#2563eb;color:#fff;border-color:#2563eb}.stbtn.on.cancel{background:#6b7280;color:#fff;border-color:#6b7280}
 .rel h3{margin:14px 0 2px;font-size:15px}.rel ul{margin:4px 0 0;padding-left:20px}.rel li{margin:3px 0;font-size:14px}
 .rel .lbl{font-size:12px;font-weight:700;margin-top:6px}
 #saveState{font-size:12px;color:var(--muted)}
@@ -165,9 +166,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.12.10-a";
+const APP_VERSION="2026.12.10-b";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.12.10-b",date:"Dec 10, 2026",added:["New close-out status ➡️ Carried over: the crew worked but the job isn't finished and keeps going the next day. The four statuses are now ✅ Completed, ➡️ Carried over, 🌧 Rained out and ❌ Cancelled, and every one still takes that day's note and crew changes.","When a carried-over or rained-out job is on the next day's jobs, it shows “↩ From yesterday” with that day's status, note, crew and crew changes. Tap Keep same crew to lock the same people to it (tap again to undo).","Nothing gets lost: if a carried-over or rained-out job isn't on the next day's jobs, step 1 lists it with Add (or Add all) and Not coming back.","History: a job that ran several days shows “Day 2 of 3 of this job” with every day's status, note and crew, and links to the other days."]},
  {v:"2026.12.10-a",date:"Dec 10, 2026",fixed:["Google Maps in the downloaded copy: when Google turns the key down, the app now says the real reason (a key locked to the website, a wrong key, Maps JavaScript API not turned on, or the limit reached) instead of always blaming the website lock. A key with no website lock works in the downloaded copy.","A Google key that's turned down no longer leaves address lookups (or the Settings Test button) waiting forever: the app moves on to the free lookups."]},
  {v:"2026.11.30-a",date:"Nov 30, 2026",added:["Google Maps (optional): paste a Google key in Settings → Google Maps. Addresses the free lookups can't match are then looked up with Google, and drive times come from Google instead of OpenRouteService. Tick “Include traffic” for drive times at the morning drive time (costs about twice as much per lookup). Google has a free amount every month that a normal month should stay within. Step-by-step key setup is on the card. Without a key nothing changes.","If Google turns a request down (wrong key, a key locked to the website used in a downloaded copy, or the limit reached), the app says why and goes back to OpenRouteService and the free lookups."]},
  {v:"2026.11.28-c",date:"Nov 28, 2026",added:["Copy jobs page: pick the day. It opens on tomorrow's jobs, with Today and Tomorrow buttons and a date box for any other day. It lists only the jobs on that day, including jobs that started earlier and run several days. Paste it here and that day goes straight to the Check the jobs list, with no second day question. To get this, paste the new script into your Copy jobs project and deploy a new version (Settings → Help → Copy all jobs at once)."]},
@@ -1958,13 +1960,14 @@ function rTonight(){
     if(oddJ.length)h+=`<div class="warn">⚠ ${oddJ.length} job location${oddJ.length>1?"s look":" looks"} off (marked below): ${esc(oddJ.map(j=>j.name).join("; ").slice(0,300))}. Drive times and crews for ${oddJ.length>1?"them":"it"} may be wrong — tap ${oddJ.length>1?"each one":"it"} to fix. <button class="b small" data-act="refindJobs" style="margin-left:6px">Look up again</button></div>`;
     if(noLoc.length)h+=`<div class="warn">${noLoc.length} job(s) have no map location yet and will be skipped. ${canFind?`<button class="b small" data-act="findJobs" style="margin-left:6px">Find locations</button>`:"Tap one to fix it."}</div>`;
     if(jobs.some(j=>j.desc||j.title))h+=aiReady()?`<div class="row" style="margin:6px 0"><button class="b small" data-act="aiNotes">🤖 Read job notes with AI</button>${tonight.aiNotesAt?`<span class="small muted">read ${new Date(tonight.aiNotesAt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span>`:""}</div>`:"";
-    h+=`<details ${jobs.length<=8?"open":""}><summary class="small">Job list, trucks &amp; crew sizes</summary><div class="list">`+jobs.map(j=>`<div class="item"><input type="checkbox" data-act="jobOn" data-id="${j.id}" ${j.on?"checked":""} title="Include today"><div class="main" data-act="editJob" data-id="${j.id}" style="cursor:pointer" role="button" tabindex="0"><div class="t">${j.time?`<span class="tag" style="margin:0 4px 0 0">${esc(j.time)}</span>`:""}${esc(j.name)}${j.multi?` <span class="small muted" style="font-weight:400">· ${esc(j.multi)}</span>`:""}</div><div class="s">${(j.requested||[]).some(id=>wById(id))?`<span style="color:var(--accent)">Requested: ${esc(j.requested.map(id=>wById(id)?.name).filter(Boolean).join(", "))}</span><br>`:""}${(j.avoid||[]).some(id=>wById(id))?`<span style="color:var(--bad)">Don't send: ${j.avoid.filter(id=>wById(id)).map(id=>`<span class="avx">${esc(wById(id).name)}<button type="button" data-act="rmAvoid" data-id="${j.id}" data-w="${id}" title="Allow ${esc(wById(id).name)} on this job again" aria-label="Allow ${esc(wById(id).name)} on this job again">×</button></span>`).join("")}</span><br>`:""}${j.aiNote?`<span>🤖 ${esc(j.aiNote)}</span><br>`:""}${esc(j.address||j.folder||"")}${hasLoc(j)?((locWarn(j,"job")?`<br><span style="color:var(--warn)">⚠ ${esc(locWarn(j,"job"))} — tap to fix</span>`:"")):` <span style="color:var(--bad)">· ${j.address||j.place?"location not found":"no location"}</span>`}</div></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><label class="small muted">Trucks<input type="number" min="1" max="20" value="${jTrucks(j)}" data-act="jobTrucks" data-id="${j.id}" style="margin-left:4px;width:54px"></label><label class="small muted">Per truck<input type="number" min="1" max="20" value="${jPer(j)}" data-act="jobCrew" data-id="${j.id}" style="margin-left:4px;width:54px" title="People per truck, including the lead"></label></div><button class="x" data-act="delJob" data-id="${j.id}" title="Remove" aria-label="Remove">×</button></div>`).join("")+`</div></details>`;
+    h+=rCarryBanner()+rCloseFirst();
+    h+=`<details ${jobs.length<=8||jobs.some(j=>fromPrev(j))?"open":""}><summary class="small">Job list, trucks &amp; crew sizes</summary><div class="list">`+jobs.map(j=>`<div class="item" style="flex-wrap:wrap"><input type="checkbox" data-act="jobOn" data-id="${j.id}" ${j.on?"checked":""} title="Include today"><div class="main" data-act="editJob" data-id="${j.id}" style="cursor:pointer" role="button" tabindex="0"><div class="t">${j.time?`<span class="tag" style="margin:0 4px 0 0">${esc(j.time)}</span>`:""}${esc(j.name)}${j.multi?` <span class="small muted" style="font-weight:400">· ${esc(j.multi)}</span>`:""}</div><div class="s">${(j.requested||[]).some(id=>wById(id))?`<span style="color:var(--accent)">Requested: ${esc(j.requested.map(id=>wById(id)?.name).filter(Boolean).join(", "))}</span><br>`:""}${(j.avoid||[]).some(id=>wById(id))?`<span style="color:var(--bad)">Don't send: ${j.avoid.filter(id=>wById(id)).map(id=>`<span class="avx">${esc(wById(id).name)}<button type="button" data-act="rmAvoid" data-id="${j.id}" data-w="${id}" title="Allow ${esc(wById(id).name)} on this job again" aria-label="Allow ${esc(wById(id).name)} on this job again">×</button></span>`).join("")}</span><br>`:""}${j.aiNote?`<span>🤖 ${esc(j.aiNote)}</span><br>`:""}${esc(j.address||j.folder||"")}${hasLoc(j)?((locWarn(j,"job")?`<br><span style="color:var(--warn)">⚠ ${esc(locWarn(j,"job"))} — tap to fix</span>`:"")):` <span style="color:var(--bad)">· ${j.address||j.place?"location not found":"no location"}</span>`}</div></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><label class="small muted">Trucks<input type="number" min="1" max="20" value="${jTrucks(j)}" data-act="jobTrucks" data-id="${j.id}" style="margin-left:4px;width:54px"></label><label class="small muted">Per truck<input type="number" min="1" max="20" value="${jPer(j)}" data-act="jobCrew" data-id="${j.id}" style="margin-left:4px;width:54px" title="People per truck, including the lead"></label></div><button class="x" data-act="delJob" data-id="${j.id}" title="Remove" aria-label="Remove">×</button>${(()=>{const n=rPrevNote(j);return n?`<div style="flex-basis:100%">${n}</div>`:""})()}</div>`).join("")+`</div></details>`;
   }
   const b1=h;h=pre1;
   const oddN=jobs.filter(j=>locWarn(j,"job")).length;
   const onJobs=jobs.filter(j=>j.on);
   const sum1=jobs.length?`${onJobs.length} job${onJobs.length===1?"":"s"} · ${onJobs.reduce((n,j)=>n+jTrucks(j),0)} truck${onJobs.reduce((n,j)=>n+jTrucks(j),0)===1?"":"s"} · ${onJobs.reduce((n,j)=>n+jTrucks(j)*jPer(j),0)} people${noLoc.length+oddN?` · <span style="color:var(--warn)">⚠ ${noLoc.length+oddN} to fix</span>`:""}`:"";
-  h+=stepWrap(1,(dayWord()==="today"||dayWord()==="tomorrow"?`Load ${dayWord()}'s jobs`:`Load jobs for ${esc(dayWord())}`),sum1&&`<b>${esc(dLabel(scheduleDay(),{weekday:"long",month:"short",day:"numeric"}))}</b> · `+sum1,b1,!jobs.length||!tonight.assign||noLoc.length>0||oddN>0||!!editingJob||dayIsPast());
+  h+=stepWrap(1,(dayWord()==="today"||dayWord()==="tomorrow"?`Load ${dayWord()}'s jobs`:`Load jobs for ${esc(dayWord())}`),sum1&&`<b>${esc(dLabel(scheduleDay(),{weekday:"long",month:"short",day:"numeric"}))}</b> · `+sum1,b1,!jobs.length||!tonight.assign||noLoc.length>0||oddN>0||!!editingJob||dayIsPast()||carryMissing().length>0);
   // step 2
   const act=roster.workers.filter(w=>w.active!==false);const off=new Set(tonight.off);
   const pre2=h;h="";
@@ -2100,7 +2103,7 @@ function rResults(){
   jobs.forEach((j,i)=>{
     const crew=asg[j.id]||[];const iss=jobIssues(j,crew);
     const T=jTrucks(j),P=jPer(j);
-    h+=`<div class="job" style="--c:${colorFor(i)}"><div class="hd"><span class="nm">${j.time?esc(j.time)+" · ":""}${esc(j.name)}</span><span class="small muted">${T>1?T+" trucks · ":""}${crew.length}/${T*P}</span></div>${j.address?`<div class="small muted">${esc(j.address)}</div>`:""}${j.aiNote?`<div class="small" style="margin-top:3px">🤖 ${esc(j.aiNote)}</div>`:""}<div style="margin-top:6px">`;
+    h+=`<div class="job" style="--c:${colorFor(i)}"><div class="hd"><span class="nm">${j.time?esc(j.time)+" · ":""}${esc(j.name)}</span><span class="small muted">${T>1?T+" trucks · ":""}${crew.length}/${T*P}</span></div>${j.address?`<div class="small muted">${esc(j.address)}</div>`:""}${j.aiNote?`<div class="small" style="margin-top:3px">🤖 ${esc(j.aiNote)}</div>`:""}${rPrevNote(j,true)}<div style="margin-top:6px">`;
     const mem=(w,role,t,pl)=>{const lk=tonight.locks[w.id]===j.id;const g=legFor(j,w,t);const pp=pl&&pl.people[w.id];
       let extra="";
       if(role!=="lead"&&g&&(g.kind==="meet"||g.kind==="atlead")){const m=meetFor(w.id,t.lead.id,j.id);
@@ -2313,7 +2316,8 @@ function rHelp(){
   <p class="small">Add each worker with their home address and tap <b>Find from address</b>. It looks the address up on OpenStreetMap, which needs an internet connection. To add many at once, use <b>Import list</b> with a CSV that has the columns <code>Name, Address, Phone, Lead</code>; their locations are looked up automatically.</p>
   <p class="small">If a lookup lands in the wrong spot, long-press the house in Google Maps (phone) or right-click it (computer), copy the two numbers, and paste them into the worker's location box.</p></details>
   <details class="hsec"><summary>📅 History &amp; close-out</summary><p class="small">Each day is saved to <b>History</b> when you tap <b>Copy schedule</b> (or <b>Save to History</b>). If you change crews and copy again, the record updates and the change log shows what moved.</p>
-  <p class="small"><b>Next morning:</b> open the day (the app reminds you) and mark each job ✅ Completed, 🌧 Rained out or ❌ Cancelled. Add a note or a crew change — sent home early, no-show, swapped in — so the record shows who actually worked.</p>
+  <p class="small"><b>Next morning</b> (or that evening): open the day (the app reminds you) and mark each job ✅ Completed, ➡️ Carried over (worked but not finished, keeps going the next day), 🌧 Rained out (no work because of weather) or ❌ Cancelled (called off, not coming back). Whatever you pick, add that day's note or a crew change — sent home early, no-show, swapped in — so the record shows who actually worked.</p>
+  <p class="small"><b>Jobs that keep going:</b> when a carried-over or rained-out job is on the next day's jobs, it shows <b>↩ From yesterday</b> with that day's note and crew; tap <b>Keep same crew</b> to lock the same people to it. If it isn't on the next day's calendar, step 1 asks whether to add it back. In History, each day of the job links to its other days.</p>
   <p class="small"><b>Looking something up:</b> use the calendar, or type a name, client or town in Search. Export any date range as a spreadsheet. On a PC in Chrome or Edge, <b>Connect a history file</b> once and it's updated automatically. History is kept forever and included in <b>Save backup file</b>.</p></details>
   <details class="hsec" id="relCard"><summary>What's new — release history</summary><p class="small muted" style="margin:0">Tap the version number at the top of any screen to see the latest changes.</p>${relHTML(CHANGELOG)}</details>
   <details class="hsec"><summary>🤖 AI assistant (optional)</summary><p class="small">With a Claude API key saved under <b>Settings → AI assistant</b>: <b>Read job notes with AI</b> pulls trucks, crew size, requested and “don't send” people and important notes out of messy calendar text. After building crews, <b>Review with AI</b> looks for problems and better swaps — type anything special for today (who has to leave early, who to keep off a job) and it takes that into account. Each suggestion has an <b>Apply</b> button; applied people are locked 🔒 so a rebuild keeps them. Worker names, the jobs (with job-site addresses and the calendar notes as written), drive times and rules are sent — never workers' home addresses or phone numbers.</p></details>
@@ -2803,7 +2807,7 @@ async function jtShowBuiltin(){
    and optionally mirrored to a file on a PC (Chrome/Edge File System Access). Names are copied into each
    record so history still reads correctly after a worker is deleted. */
 const HIST=new Map();let histLoaded=false;
-const STATUS={done:{label:"Completed",icon:"✅"},rain:{label:"Rained out",icon:"🌧"},cancel:{label:"Cancelled",icon:"❌"}};
+const STATUS={done:{label:"Completed",icon:"✅"},carry:{label:"Carried over",icon:"➡️"},rain:{label:"Rained out",icon:"🌧"},cancel:{label:"Cancelled",icon:"❌"}};
 const CHANGE_KINDS={home:"Sent home early",noshow:"No-show",swapin:"Swapped in",other:"Other"};
 const IDB={
   db:null,
@@ -2848,7 +2852,7 @@ function snapshotJobs(){
       workers:t.crew.map(w=>{const g=legFor(j,w,t);const m=t.lead&&meetFor(w.id,t.lead.id,j.id);const pl=planTruck(j,t);const pp=pl&&pl.people[w.id]||{};
         const tm=pp.ready!=null?" "+fmtClock(pp.ready):pp.meet!=null?" "+fmtClock(pp.meet):"";
         return {id:w.id,name:w.name,how:g?({pickup:"Picked up at home"+tm,meet:(m?"Met truck at "+m.name:"Met truck along the way")+tm,atlead:"Met at lead's home",atjob:"Met at job",job:"Drove to job"}[g.kind]||""):""}})}));
-    out.push({key:hkey,time:j.time||"",name:j.name,client:clientOf(j),contact:contactOf(j),title:j.title||"",address:j.address||"",trucks:jTrucks(j),perTruck:jPer(j),note:"",aiNote:j.aiNote||"",status:null,closedAt:null,people:[],crews:trucks,...(()=>{if(!tempsOn())return {};const n=openSpots(j,c).total;return n?{temps:{n,agency:agName(agencyFor(j).a)}}:{}})()});
+    out.push({key:hkey,time:j.time||"",name:j.name,client:clientOf(j),contact:contactOf(j),title:j.title||"",address:j.address||"",...(hasLoc(j)?{lat:j.lat,lng:j.lng}:{}),...(()=>{const pv=fromPrev(j);return pv?{prev:{date:pv.date,key:pv.job.key}}:{}})(),trucks:jTrucks(j),perTruck:jPer(j),note:"",aiNote:j.aiNote||"",status:null,closedAt:null,people:[],crews:trucks,...(()=>{if(!tempsOn())return {};const n=openSpots(j,c).total;return n?{temps:{n,agency:agName(agencyFor(j).a)}}:{}})()});
   }
   return out;
 }
@@ -2926,6 +2930,116 @@ async function histEdit(date,fn,what){
   fn(c);c.updatedAt=new Date().toISOString();if(what)c.changes.push({at:c.updatedAt,what});
   await histPut(c);render();
 }
+/* ---------- jobs that keep going (Carried over / Rained out, Dec 10, 2026) ----------
+   A job is the "same job" on another day when its name matches (and its address, when both have one).
+   The next day shows the earlier day's status, note and crew; carried-over or rained-out jobs missing
+   from the next day's jobs are offered back; History links every day of a job (history job .prev). */
+const CARRY_DAYS=14;
+const normJ=s=>String(s||"").toLowerCase().replace(/\(\s*day\s*\d+\s*(?:\/|of)\s*\d+\s*\)/g," ").replace(/[^a-z0-9]+/g," ").trim();
+function sameJob(a,b){if(!a||!b)return false;const n=normJ(a.name);if(!n||n!==normJ(b.name))return false;const x=normJ(a.address),y=normJ(b.address);return !x||!y||x===y}
+function daysBefore(d,n){const [y,m,dd]=d.split("-").map(Number);return dayKey(new Date(y,m-1,dd-n))}
+const histBetween=(from,to)=>[...HIST.values()].filter(r=>r.date>=from&&r.date<to).sort((a,b)=>b.date.localeCompare(a.date));   // newest first
+/* the most recent earlier day of this job (within CARRY_DAYS) */
+function prevDayOf(j,day){
+  day=day||scheduleDay();
+  if(j.carry&&HIST.get(j.carry.date)){const pj=HIST.get(j.carry.date).jobs.find(x=>x.key===j.carry.key);if(pj)return {date:j.carry.date,job:pj}}
+  for(const r of histBetween(daysBefore(day,CARRY_DAYS),day)){const pj=r.jobs.find(x=>!x.dropped&&sameJob(x,j));if(pj)return {date:r.date,job:pj}}
+  return null;
+}
+/* the earlier day, when the job is still going: Carried over, Rained out, or not closed out yet (only for a recent day) */
+function fromPrev(j,day){
+  day=day||scheduleDay();const p=prevDayOf(j,day);if(!p)return null;const st=p.job.status;
+  if(st==="carry"||st==="rain")return p;
+  if(!st&&(j.carry||p.date>=daysBefore(day,3)))return p;
+  return null;
+}
+/* who actually worked that day: the crew on the schedule, minus no-shows, plus people swapped in */
+function prevCrew(pj){
+  const ch=pj.people||[];const gone=new Set(ch.filter(c=>c.kind==="noshow").map(c=>c.name));const out=[];
+  (pj.crews||[]).forEach(t=>{if(t.lead&&!gone.has(t.lead.name))out.push({id:t.lead.id,name:t.lead.name,lead:true});t.workers.forEach(w=>{if(!gone.has(w.name))out.push({id:w.id,name:w.name})})});
+  ch.filter(c=>c.kind==="swapin"&&!out.some(o=>o.name===c.name)).forEach(c=>out.push({id:null,name:c.name}));
+  return out;
+}
+const crewWorker=c=>(c.id&&wById(c.id))||roster.workers.find(x=>x.name.trim().toLowerCase()===String(c.name).trim().toLowerCase())||null;
+function relDay(d){const t=dayKey(new Date());return d===t?"today":d===daysBefore(t,1)?"yesterday":dLabel(d,{weekday:"short",month:"short",day:"numeric"})}
+function rPrevNote(j,compact){
+  const p=fromPrev(j);if(!p)return "";const pj=p.job;
+  const st=pj.status?STATUS[pj.status].icon+" "+STATUS[pj.status].label:"not closed out yet";
+  const crew=prevCrew(pj),ch=(pj.people||[]).map(c=>`${c.name}: ${CHANGE_KINDS[c.kind]||c.kind}${c.note?" ("+c.note+")":""}`);
+  const kept=(j.keptCrew||[]).length;
+  return `<div class="prevNote small">↩ <b>From ${esc(relDay(p.date))}</b> · ${esc(st)}${pj.note?` — “${esc(pj.note)}”`:""}<br><span class="muted">Crew:</span> ${esc(crew.map(c=>c.name+(c.lead?" (lead)":"")).join(", ")||"none")}${ch.length?`<br><span class="muted">Changes:</span> ${esc(ch.join("; "))}`:""}${compact?"":`<br><button type="button" class="b small" data-act="keepCrew" data-id="${j.id}" style="margin-top:4px">${kept?"Undo same crew":"Keep same crew"}</button>${kept?` <span class="muted">🔒 ${kept} kept on this job</span>`:""}`}</div>`;
+}
+function keepCrew(j){
+  if((j.keptCrew||[]).length){const n=j.keptCrew.length;for(const w of j.keptCrew)if(tonight.locks[w]===j.id)delete tonight.locks[w];j.keptCrew=[];save("tonight");render();toast(`${n} ${n>1?"people":"person"} unlocked from ${j.name}`);return}
+  const p=fromPrev(j);if(!p)return;
+  const off=new Set(tonight.off);const kept=[],skip=[];
+  for(const c of prevCrew(p.job)){
+    const w=crewWorker(c);
+    if(!w||w.active===false){skip.push(`${c.name} (not in Workers)`);continue}
+    if(off.has(w.id)){skip.push(`${w.name} (off)`);continue}
+    if((j.avoid||[]).includes(w.id)){skip.push(`${w.name} (don't send)`);continue}
+    const other=tonight.locks[w.id]&&tonight.locks[w.id]!==j.id&&jById(tonight.locks[w.id]);
+    if(other){skip.push(`${w.name} (locked to ${other.name})`);continue}
+    tonight.locks[w.id]=j.id;kept.push(w.id);
+    if(tonight.assign){for(const k in tonight.assign)tonight.assign[k]=tonight.assign[k].filter(x=>x!==w.id);(tonight.assign[j.id]=tonight.assign[j.id]||[]).push(w.id)}
+  }
+  j.keptCrew=kept;logEvent("carry",`${j.name}: kept ${kept.length} from ${p.date}${skip.length?"; not kept: "+skip.join(", "):""}`);
+  save("tonight");render();
+  toast(`🔒 ${kept.length} kept on ${j.name}${skip.length?` · not kept: ${skip.join(", ")}`:""}${tonight.assign?"":" — Build crews fills the rest"}`,{ms:skip.length?9000:undefined});
+}
+/* carried-over / rained-out jobs whose latest day is before the day being scheduled and that aren't on today's list */
+function carryMissing(){
+  const day=scheduleDay();if(!tonight.jobs.length)return [];
+  const out=[],seen=[];
+  for(const r of histBetween(daysBefore(day,CARRY_DAYS),day))for(const pj of r.jobs){
+    if(pj.dropped||seen.some(x=>sameJob(x,pj)))continue;seen.push(pj);   // only the latest day of each job counts
+    if((pj.status!=="carry"&&pj.status!=="rain")||pj.noReturn)continue;
+    if(tonight.jobs.some(j=>(j.carry&&j.carry.date===r.date&&j.carry.key===pj.key)||sameJob(j,pj)))continue;
+    out.push({date:r.date,job:pj});
+  }
+  return out;
+}
+function carryJob(date,pj){
+  return {id:uid(),name:pj.name,title:pj.title||"",time:pj.time||"",day:scheduleDay(),multi:"",address:pj.address||"",place:"",lat:typeof pj.lat==="number"?pj.lat:null,lng:typeof pj.lng==="number"?pj.lng:null,geoNote:"",desc:"",folder:"",
+    crew:pj.perTruck||S().defaultCrew,trucks:pj.trucks||1,requested:[],on:true,carry:{date,key:pj.key}};
+}
+async function carryAdd(list){
+  const add=list.map(x=>carryJob(x.date,x.job));if(!add.length)return;
+  pinDay();tonight.jobs.push(...add);save("tonight");
+  logEvent("carry",`added back: ${add.map(j=>j.name).join("; ")}`);
+  render();toast(`${add.length>1?add.length+" jobs":add[0].name} added back${tonight.assign?" — tap Rebuild crews to give "+(add.length>1?"them":"it")+" a crew":""}`);
+  if(add.some(j=>!hasLoc(j)))geocodeMissing("jobs");
+}
+async function carrySkip(x){
+  const day=scheduleDay(),i=HIST.get(x.date).jobs.indexOf(x.job);if(i<0)return;
+  await histEdit(x.date,c=>{c.jobs[i].noReturn=day},`${x.job.name}: not brought back for ${dLabel(day,{weekday:"short",month:"short",day:"numeric"})}`);
+  toast(`${x.job.name} won't be offered again`,{action:"Undo",fn:()=>histEdit(x.date,c=>{delete c.jobs[i].noReturn},`${x.job.name}: offered again`)});
+}
+function rCarryBanner(){
+  const m=carryMissing();if(!m.length)return "";
+  return `<div class="warn" id="carryBanner"><b>${m.length} job${m.length>1?"s":""} still going ${m.length>1?"aren't":"isn't"} on this list:</b>${m.map((x,k)=>`<div class="row" style="justify-content:space-between;margin-top:6px;gap:6px"><span>${esc(x.job.name)} <span class="muted">· ${STATUS[x.job.status].icon} ${STATUS[x.job.status].label} ${esc(relDay(x.date))}${x.job.note?` — “${esc(x.job.note)}”`:""}</span></span><span class="row" style="gap:6px"><button class="b small p" data-act="carryAdd" data-k="${k}">Add</button><button class="b small" data-act="carrySkip" data-k="${k}">Not coming back</button></span></div>`).join("")}${m.length>1?`<div class="row" style="margin-top:6px"><button class="b small" data-act="carryAddAll">Add all ${m.length}</button></div>`:""}</div>`;
+}
+/* the earlier day still has jobs with no status: remind to mark carried-over ones (they come back on the next day's list) */
+function rCloseFirst(){
+  const day=scheduleDay(),r=histBetween(daysBefore(day,3),day)[0];if(!r||r.date<dayKey(new Date()))return "";   // older days get the Close out banner
+  const n=r.jobs.filter(j=>!j.dropped&&!j.status).length;if(!n)return "";
+  return `<div class="small muted" style="margin:6px 0">${n} of ${esc(relDay(r.date))}'s jobs ${n>1?"have":"has"} no status yet. If any keep going, mark ${n>1?"them":"it"} ➡️ Carried over and ${n>1?"they":"it"}'ll come back here. <a href="#" data-act="histOpen" data-d="${r.date}">Close out ${esc(relDay(r.date))}</a></div>`;
+}
+/* every day of a history job, oldest first, following .prev links back and forward */
+function jobDays(date,j){
+  const id=(d,x)=>d+"|"+x.key,seen=new Set([id(date,j)]);
+  const back=[];let cur={date,job:j};
+  for(;;){const pv=cur.job.prev;const r=pv&&HIST.get(pv.date);const pj=r&&r.jobs.find(x=>x.key===pv.key);if(!pj||seen.has(id(pv.date,pj))||back.length>60)break;seen.add(id(pv.date,pj));cur={date:pv.date,job:pj};back.unshift(cur)}
+  const later=[...HIST.values()].filter(r=>r.date>date).sort((a,b)=>a.date.localeCompare(b.date));const fwd=[];cur={date,job:j};
+  for(const r of later){const nj=r.jobs.find(x=>x.prev&&x.prev.date===cur.date&&x.prev.key===cur.job.key);if(nj&&!seen.has(id(r.date,nj))){seen.add(id(r.date,nj));cur={date:r.date,job:nj};fwd.push(cur);if(fwd.length>60)break}}
+  return [...back,{date,job:j},...fwd];
+}
+function rJobDays(date,j){
+  const all=jobDays(date,j);if(all.length<2)return "";
+  const n=all.findIndex(x=>x.date===date)+1;
+  return `<details style="margin-top:6px"><summary class="small">📅 Day ${n} of ${all.length} of this job — every day</summary>${all.map(x=>{const st=x.job.status?STATUS[x.job.status].icon+" "+STATUS[x.job.status].label:"Not closed out";
+    return `<div class="small" style="margin-top:6px;${x.date===date?"font-weight:600":""}">${x.date===date?esc(dLabel(x.date)):`<a href="#" data-act="histOpen" data-d="${x.date}">${esc(dLabel(x.date))}</a>`} · ${esc(st)}${x.job.note?` — “${esc(x.job.note)}”`:""}<br><span class="muted">${esc(prevCrew(x.job).map(c=>c.name+(c.lead?" (lead)":"")).join(", ")||"no crew")}${(x.job.people||[]).length?" · "+esc(x.job.people.map(c=>`${c.name}: ${CHANGE_KINDS[c.kind]||c.kind}`).join("; ")):""}</span></div>`}).join("")}</details>`;
+}
 const dLabel=(d,opt)=>{const [y,m,dd]=d.split("-").map(Number);return new Date(y,m-1,dd).toLocaleDateString([],opt||{weekday:"short",month:"short",day:"numeric",year:"numeric"})};
 const tLabel=iso=>new Date(iso).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 
@@ -2996,7 +3110,7 @@ function rHistory(){
   }
   h+=`<div class="card"><div class="row" style="justify-content:space-between"><button class="b small" data-act="histMonth" data-m="-1" aria-label="Previous month">‹</button><h2 style="margin:0">${first.toLocaleDateString([], {month:"long",year:"numeric"})}</h2><button class="b small" data-act="histMonth" data-m="1" aria-label="Next month">›</button></div>
     <div class="cal">${cal}</div>
-    <div class="small muted" style="margin-top:8px"><span class="dot st-done" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Completed &nbsp; <span class="dot st-rain" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Rained out &nbsp; <span class="dot st-cancel" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Cancelled &nbsp; <span class="dot st-open" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Not closed out</div>
+    <div class="small muted" style="margin-top:8px"><span class="dot st-done" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Completed &nbsp; <span class="dot st-carry" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Carried over &nbsp; <span class="dot st-rain" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Rained out &nbsp; <span class="dot st-cancel" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Cancelled &nbsp; <span class="dot st-open" style="display:inline-block;width:8px;height:8px;border-radius:50%"></span> Not closed out</div>
     ${HIST.size?"":`<p class="small muted" style="margin-bottom:0">No days saved yet. A day is saved when you tap <b>Copy schedule</b> or <b>Save to History</b> on the Today tab.</p>`}</div>`;
   if(histSel)h+=rHistDay(histSel);
   // search
@@ -3018,11 +3132,11 @@ function rHistDay(date){
   const r=HIST.get(date);
   if(!r)return `<div class="card"><h2>${esc(dLabel(date))}</h2><p class="small muted" style="margin:0">Nothing saved for this day.</p></div>`;
   const past=date<dayKey(new Date());
-  let h=`<div class="card" id="histDay"><h2>${esc(dLabel(date,{weekday:"long",month:"long",day:"numeric",year:"numeric"}))}</h2><p class="small muted" style="margin-top:0">Saved ${esc(tLabel(r.createdAt))}${r.saves>1?` · sent ${r.saves} times`:""}${!past?" · close out tomorrow morning":""}</p>`;
+  let h=`<div class="card" id="histDay"><h2>${esc(dLabel(date,{weekday:"long",month:"long",day:"numeric",year:"numeric"}))}</h2><p class="small muted" style="margin-top:0">Saved ${esc(tLabel(r.createdAt))}${r.saves>1?` · sent ${r.saves} times`:""}${!past?" · close out this evening or tomorrow morning":""}</p>`;
   r.jobs.forEach((j,i)=>{
-    h+=`<div class="job" style="--c:${j.status?({done:"#16a34a",rain:"#2563eb",cancel:"#9ca3af"})[j.status]:"#f59e0b"};margin-bottom:10px;${j.dropped?"opacity:.6":""}"><div class="hd"><span class="nm">${j.time?esc(j.time)+" · ":""}${esc(j.name)}</span></div>${j.address?`<div class="small muted">${esc(j.address)}</div>`:""}${j.dropped?`<div class="small muted">Not on the latest schedule</div>`:""}
+    h+=`<div class="job" style="--c:${j.status?({done:"#16a34a",carry:"#7c3aed",rain:"#2563eb",cancel:"#9ca3af"})[j.status]:"#f59e0b"};margin-bottom:10px;${j.dropped?"opacity:.6":""}"><div class="hd"><span class="nm">${j.time?esc(j.time)+" · ":""}${esc(j.name)}</span></div>${j.address?`<div class="small muted">${esc(j.address)}</div>`:""}${j.dropped?`<div class="small muted">Not on the latest schedule</div>`:""}${j.noReturn?`<div class="small muted">Not brought back (${esc(dLabel(j.noReturn,{weekday:"short",month:"short",day:"numeric"}))})</div>`:""}
       <div class="row" style="margin:8px 0 4px;gap:6px">${Object.entries(STATUS).map(([k,v])=>`<button class="stbtn ${k} ${j.status===k?"on":""}" data-act="histStatus" data-d="${date}" data-i="${i}" data-s="${k}">${v.icon} ${v.label}</button>`).join("")}</div>
-      ${j.closedAt?`<div class="small muted">Closed out ${esc(tLabel(j.closedAt))}</div>`:""}
+      ${j.closedAt?`<div class="small muted">Closed out ${esc(tLabel(j.closedAt))}</div>`:""}${rJobDays(date,j)}
       <div style="margin-top:6px">${j.crews.map(t=>`<div class="small" style="margin-top:3px">${j.crews.length>1?`<b>Truck ${t.truck}:</b> `:""}${t.lead?`<b>${esc(t.lead.name)}</b> (lead)`:`<span style="color:var(--bad)">no lead</span>`}${t.workers.map(w=>`, ${esc(w.name)}${w.how?` <span class="muted">— ${esc(w.how)}</span>`:""}`).join("")}</div>`).join("")}${j.temps&&j.temps.n?`<div class="small" style="margin-top:3px">+ ${j.temps.n} temp worker${j.temps.n>1?"s":""} from ${esc(j.temps.agency)}</div>`:""}</div>
       ${(j.people||[]).length?`<div style="margin-top:6px">${j.people.map((pc,k)=>`<div class="small">• <b>${esc(pc.name)}</b>: ${esc(CHANGE_KINDS[pc.kind]||pc.kind)}${pc.note?` — ${esc(pc.note)}`:""} <a href="#" data-act="histDelChange" data-d="${date}" data-i="${i}" data-k="${k}" class="muted">remove</a></div>`).join("")}</div>`:""}
       <details style="margin-top:6px"><summary class="small">Add a crew change</summary>
@@ -3289,7 +3403,7 @@ async function loadPackJobs(text,rosterText,source){
     const req=ids(j.requested),av=ids(j.avoid);lostPeople+=(Array.isArray(j.requested)?j.requested.length:0)-req.length+(Array.isArray(j.avoid)?j.avoid.length:0)-av.length;
     return {id:cleanId(j.id)||uid(),name:str(j.name,300)||"Job",title:str(j.title,500),time:str(j.time,20),day:str(j.day,20),address:str(j.address,300),place:str(j.place,200),
       multi:str(j.multi,30),lat:ok?lat:null,lng:ok?lng:null,geoNote:str(j.geoNote,200),geoLabel:str(j.geoLabel,300),desc:str(j.desc,1500),folder:str(j.folder,200),
-      crew:Math.max(1,Math.min(20,j.crew|0||S().defaultCrew)),trucks:Math.max(1,Math.min(20,j.trucks|0||1)),requested:req,avoid:av,aiNote:str(j.aiNote,500),on:j.on!==false};
+      crew:Math.max(1,Math.min(20,j.crew|0||S().defaultCrew)),trucks:Math.max(1,Math.min(20,j.trucks|0||1)),requested:req,avoid:av,aiNote:str(j.aiNote,500),on:j.on!==false,...(j.carry&&isDayKey(j.carry.date)?{carry:{date:j.carry.date,key:str(j.carry.key,600)}}:{})};
   });
   tonight.day=isDayKey(d.day)?d.day:undefined;tonight.off=ids(d.off);tonight.offAt=new Date().toISOString();tonight.assign=null;tonight.locks={};tonight.meets={};delete tonight.aiReview;
   tonight.importedAt=new Date().toISOString();tonight.source=source;
@@ -3476,10 +3590,14 @@ document.addEventListener("click",async e=>{
       await copyText(scheduleText(),nsk?`Copied — but ${nsk} job${nsk>1?"s are":" is"} NOT on it (see the red note)`:undefined);saveDayToHistory(true);break;}
     case "csv":download("crews-"+scheduleDay()+".csv",scheduleCSV());saveDayToHistory(true);break;
     case "saveHist":saveDayToHistory(false);break;
+    case "keepCrew":{const j=jById(el.dataset.id);if(j)keepCrew(j);break;}
+    case "carryAdd":{const x=carryMissing()[+el.dataset.k];if(x)await carryAdd([x]);break;}
+    case "carryAddAll":await carryAdd(carryMissing());break;
+    case "carrySkip":{const x=carryMissing()[+el.dataset.k];if(x)await carrySkip(x);break;}
     case "histOpen":{histSel=el.dataset.d;histMonth=histSel.slice(0,7);tab="history";render();setTimeout(()=>$("#histDay")?.scrollIntoView({block:"start"}),0);break;}
     case "histMonth":{const [y,m]=histMonth.split("-").map(Number);const d=new Date(y,m-1+(+el.dataset.m),1);histMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;render();break;}
     case "histStatus":{const d=el.dataset.d,i=+el.dataset.i,k=el.dataset.s;const r=HIST.get(d);const j=r&&r.jobs[i];if(!j)break;const off=j.status===k;
-      await histEdit(d,c=>{c.jobs[i].status=off?null:k;c.jobs[i].closedAt=off?null:new Date().toISOString()},`${j.name}: ${off?"status cleared":"marked "+STATUS[k].label}`);setTimeout(()=>$("#histDay")?.scrollIntoView({block:"start"}),0);break;}
+      await histEdit(d,c=>{c.jobs[i].status=off?null:k;c.jobs[i].closedAt=off?null:new Date().toISOString()},`${j.name}: ${off?"status cleared":"marked "+STATUS[k].label}`);if(!off&&(k==="carry"||k==="rain"))toast(`${j.name}: ${STATUS[k].label}. It comes back on the next day's jobs with today's note and crew.`);setTimeout(()=>$("#histDay")?.scrollIntoView({block:"start"}),0);break;}
     case "histAddChange":{const d=el.dataset.d,i=+el.dataset.i;const n=$("#pcName-"+i).value,k=$("#pcKind-"+i).value,note=$("#pcNote-"+i).value.trim();if(!n){toast("Pick who");break}
       $("#pcName-"+i).value="";$("#pcNote-"+i).value="";
       const j=HIST.get(d).jobs[i];await histEdit(d,c=>{c.jobs[i].people=c.jobs[i].people||[];c.jobs[i].people.push({name:n,kind:k,note,at:new Date().toISOString()})},`${j.name}: ${n} — ${CHANGE_KINDS[k]}${note?" ("+note+")":""}`);setTimeout(()=>$("#histDay")?.scrollIntoView({block:"start"}),0);break;}
