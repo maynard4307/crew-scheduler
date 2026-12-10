@@ -2,6 +2,12 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.11.30-a — Nov 30, 2026
+
+**New**
+- Google Maps (optional): paste a Google key in Settings → Google Maps. Addresses the free lookups can't match are then looked up with Google, and drive times come from Google instead of OpenRouteService. Tick “Include traffic” for drive times at the morning drive time (costs about twice as much per lookup). Google has a free amount every month that a normal month should stay within. Step-by-step key setup is on the card. Without a key nothing changes.
+- If Google turns a request down (wrong key, a key locked to the website used in a downloaded copy, or the limit reached), the app says why and goes back to OpenRouteService and the free lookups.
+
 ## 2026.11.28-c — Nov 28, 2026
 
 **New**
