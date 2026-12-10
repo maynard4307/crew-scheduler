@@ -584,6 +584,21 @@ END:VCALENDAR`;
     ok(!r.ready&&r.route,'removing the Google key goes back to OpenRouteService',r);
     ok(pG.errs.length===0,'no script errors (Google Maps)',pG.errs);await pG.context().close();
   }
+  // ---------- 19b. a refused key in the downloaded copy: the real reason, and lookups don't hang (Dec 10) ----------
+  for(const [mapErr,want,name] of [['ApiNotActivatedMapError',/Maps JavaScript API/,'API not turned on'],['RefererNotAllowedMapError',/locked to a website/,'website lock'],['',/downloaded copy[\s\S]*Otherwise check the key/,'no reason given']]){
+    const pR=await open();await closeModalIfAny(pR);
+    // stand-in for Google refusing the key: logs the …MapError, calls gm_authFailure, and the Geocoder never answers
+    await pR.route(/maps\.googleapis\.com\/maps\/api\/js/,r=>r.fulfill({status:200,contentType:'text/javascript',body:`
+      window.google={maps:{importLibrary:async n=>({Geocoder:class{geocode(){return new Promise(()=>{})}}})}};
+      setTimeout(()=>window.__crewGm&&window.__crewGm(),0);
+      setTimeout(()=>{${mapErr?`console.error("Google Maps JavaScript API error: ${mapErr}");`:''}window.gm_authFailure&&window.gm_authFailure()},200);`}));
+    await pR.route(/nominatim\.openstreetmap\.org/,r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'[]'}));
+    r=await pR.evaluate(async()=>{loadSample();gSetCfg({key:"AIzaTESTKEY_1234567890abcdef"});const t=Date.now();
+      await geocodeAddress("1 Nowhere Rd, Raeford, NC 28376");return {ms:Date.now()-t,down:gDown,err:gLastErr}});
+    ok(r.down&&r.ms<10000,'a refused Google key does not leave the address lookup waiting ('+name+')',r);
+    ok(want.test(r.err),'a refused Google key in the downloaded copy names the real reason ('+name+')',r.err);
+    ok(pR.errs.length===0,'no script errors (refused Google key, '+name+')',pR.errs);await pR.context().close();
+  }
 
   // ---------- 14. version and What's new are in step ----------
   r=await p.evaluate(()=>({v:APP_VERSION,top:CHANGELOG[0].v,shown:document.querySelector('#appVer').textContent}));
