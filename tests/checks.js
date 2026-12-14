@@ -554,27 +554,50 @@ END:VCALENDAR`;
     // a found worker is stamped Google and looked up again after 30 days
     r=await pG.evaluate(async()=>{const w=roster.workers[0];w.address="412 Oak St, Raeford, NC 28376";w.lat=null;w.lng=null;await geocodeMissing("workers",w.id,true);return {src:w.geoSrc,at:!!w.geoAt,note:w.geoNote}});
     ok(r.src==='Google'&&r.at&&/Google/.test(r.note),'a worker placed by Google is marked so it can be refreshed after 30 days',r);
-    // drive times come from Google, not OpenRouteService; only the pairs needed
-    r=await pG.evaluate(async()=>{for(const k in RC)delete RC[k];routeMiss.clear();await warmBeforeSolve();const vs=Object.values(RC);
-      return {n:vs.length,g:vs.filter(v=>v[2]==="g").length,err:routeLastErr}});
-    ok(r.n>0&&r.n===r.g&&!r.err,'drive times come from Google when it is on',r);
-    ok(calls.ors===0&&calls.matrix.length>0&&calls.matrix.every(b=>b.origins.length<=25&&b.destinations.length<=25&&b.routingPreference==='TRAFFIC_UNAWARE'),'Google matrix requests stay within 25 × 25, no traffic by default',calls.matrix.map(b=>[b.origins.length,b.destinations.length,b.routingPreference]));
-    r=await pG.evaluate(async()=>{solve();await warmPlans();const k=Object.keys(RG)[0];return {route:k&&RG[k],bk:JSON.parse(rosterBackup())}});
+    // Dec 14: with OpenRouteService set up, the many-pairs drive times never go to Google (it bills every pair)
+    r=await pG.evaluate(async()=>{for(const k in RC)delete RC[k];routeMiss.clear();routePauseUntil=0;await warmBeforeSolve();return {err:routeLastErr}});
+    ok(calls.matrix.length===0&&calls.ors>0,'with an OpenRouteService key, drive times between everyone are not asked of Google',{matrix:calls.matrix.length,ors:calls.ors});
+    // no OpenRouteService key: Google, but only the pairs still missing, one way, leads only to workers nearby
+    r=await pG.evaluate(async()=>{routeSetCfg({});for(const k in RC)delete RC[k];routeMiss.clear();routePauseUntil=0;gDown=false;
+      const off=new Set(tonight.off),jobs=tonight.jobs.filter(j=>j.on&&hasLoc(j)),ppl=roster.workers.filter(w=>w.active!==false&&!off.has(w.id)&&hasLoc(w)),leads=ppl.filter(w=>w.lead);
+      await warmBeforeSolve();const vs=Object.values(RC);
+      return {n:vs.length,g:vs.filter(v=>v[2]==="g").length,err:routeLastErr,max:ppl.length*jobs.length+leads.length*ppl.length,use:gUsage().matrix}});
+    const els=()=>calls.matrix.reduce((t,b)=>t+b.origins.length*b.destinations.length,0);
+    let e1=els();
+    ok(r.n>0&&r.n===r.g&&!r.err,'without an OpenRouteService key, drive times come from Google',r);
+    ok(calls.matrix.every(b=>b.origins.length===1&&b.destinations.length<=25&&b.routingPreference==='TRAFFIC_UNAWARE'),'Google matrix requests: one origin, at most 25 places, no traffic by default',calls.matrix.map(b=>[b.origins.length,b.destinations.length,b.routingPreference]));
+    ok(calls.matrix.every(b=>b.destinations.every(d=>JSON.stringify(d)!==JSON.stringify(b.origins[0]))),'Google is never asked for a place to itself');
+    ok(e1<=r.max,'Google is asked one way only (no worker → lead on top of lead → worker)',{asked:e1,max:r.max});
+    ok(r.use===e1,'Settings counts every Google drive time pair asked',{use:r.use,asked:e1});
+    r=await pG.evaluate(async()=>{routeMiss.clear();await warmBeforeSolve();return 1});
+    ok(els()===e1,'building again asks Google for nothing already saved',{before:e1,after:els()});
+    r=await pG.evaluate(async()=>{const off=new Set(tonight.off);const ppl=roster.workers.filter(w=>w.active!==false&&!off.has(w.id)&&hasLoc(w));
+      const j0=tonight.jobs.find(j=>j.on&&hasLoc(j));tonight.jobs.push({...JSON.parse(JSON.stringify(j0)),id:"jNEW",name:"New job",lat:+j0.lat+0.05,lng:+j0.lng+0.05});
+      await warmBeforeSolve();return {ppl:ppl.length}});
+    ok(els()-e1===r.ppl,'one new job costs one pair per worker, not the whole matrix again',{added:els()-e1,ppl:r.ppl});
+    await pG.evaluate(()=>{tonight.jobs=tonight.jobs.filter(j=>j.id!=="jNEW")});
+    const m0=calls.matrix.length;
+    r=await pG.evaluate(async()=>{solve();await warmPlans();const k=Object.keys(RG)[0];return {route:k&&RG[k],bk:JSON.parse(rosterBackup()),use:gUsage()}});
     ok(calls.route>0&&r.route&&r.route.src==='g'&&r.route.pts.length===3&&Math.round(r.route.min)===20,'lead routes come from Google (line decoded)',r.route);
+    ok(r.use.routes===calls.route,'Settings counts every Google truck route',{use:r.use,route:calls.route});
+    ok(calls.matrix.slice(m0).every(b=>b.origins.length===1),'after building, Google is asked per origin only for what is missing');
     ok(Object.values(r.bk.roadTimes).every(v=>v.length===2)&&!JSON.stringify(r.bk).includes('AIzaTEST')&&r.bk.keysLeftOut.google===true,'Google drive times and the Google key stay out of the backup');
     ok(r.bk.device.crew_google&&r.bk.device.crew_google.routes===true&&r.bk.device.crew_google.geo===true,'backup carries the Google switches',r.bk.device);
-    // traffic switch: old times forgotten, new requests ask for traffic
     await pG.evaluate(()=>{tab="settings";render()});
+    ok(/truck route/.test(await pG.locator('#gUsage').innerText()),'Settings shows this month\'s Google requests');
+    // traffic switch: old Google times forgotten, OpenRouteService ones kept, new requests ask for traffic
+    await pG.evaluate(()=>{RC["1.0000,1.0000>2.0000,2.0000"]=[5,5]});
     await pG.check('#g_traffic');
-    r=await pG.evaluate(async()=>{const before=gCount();routeMiss.clear();await warmBeforeSolve();return {before,after:Object.values(RC).filter(v=>v[2]==="gt").length,g:Object.values(RC).filter(v=>v[2]==="g").length}});
+    r=await pG.evaluate(async()=>{const before=gCount();routeMiss.clear();await warmBeforeSolve();return {before,ors:!!RC["1.0000,1.0000>2.0000,2.0000"],after:Object.values(RC).filter(v=>v[2]==="gt").length,g:Object.values(RC).filter(v=>v[2]==="g").length}});
     ok(r.before===0&&r.after>0&&r.g===0,'turning traffic on looks drive times up again with traffic',r);
+    ok(r.ors,'switching traffic keeps the free OpenRouteService times',r);
     ok(calls.matrix[calls.matrix.length-1].routingPreference==='TRAFFIC_AWARE','traffic requests ask Google for traffic');
     // 30-day rule
     r=await pG.evaluate(()=>{const k=Object.keys(RC).find(k=>RC[k][2]==="gt");RC[k][3]-=31;gPurge();return !RC[k]});
     ok(r,'Google drive times older than 30 days are dropped');
-    // Google refuses (key locked to another site): say why, fall back to OpenRouteService, stop asking this session
+    // Google refuses a truck route (key locked to another site): say why, fall back to OpenRouteService, stop asking this session
     routesMode='referer';
-    r=await pG.evaluate(async()=>{for(const k in RC)delete RC[k];routeMiss.clear();await warmBeforeSolve();tab="tonight";render();
+    r=await pG.evaluate(async()=>{routeSetCfg({key:"ORSKEY"});for(const k in RC)delete RC[k];for(const k in RG)delete RG[k];routeMiss.clear();routePauseUntil=0;warmBusy=false;solve();await warmPlans();tab="tonight";render();
       return {down:gDown,err:gLastErr,warn:!!document.querySelector('[data-act=goGoogle]')}});
     ok(r.down&&/website/.test(r.err)&&/OpenRouteService/.test(r.err)&&calls.ors>0,'a refused Google request says why and falls back to OpenRouteService',{...r,ors:calls.ors});
     // remove key
