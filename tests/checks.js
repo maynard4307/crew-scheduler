@@ -536,7 +536,7 @@ END:VCALENDAR`;
       if(/computeRouteMatrix/.test(r.request().url())){calls.matrix.push(body);const out=[];
         body.origins.forEach((o,i)=>body.destinations.forEach((d,k)=>out.push({...(i?{originIndex:i}:{}),...(k?{destinationIndex:k}:{}),duration:"900s",distanceMeters:16093,condition:"ROUTE_EXISTS"})));
         return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify(out)})}
-      calls.route++;return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({routes:[{duration:"1200s",distanceMeters:32186,polyline:{encodedPolyline:"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}]})});
+      calls.route++;calls.routeBody=body;calls.routeMask=r.request().headers()['x-goog-fieldmask'];return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({routes:[{duration:"1200s",distanceMeters:32186,polyline:{encodedPolyline:"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}]})});
     });
     await pG.route(/openrouteservice\.org/,r=>{if(r.request().method()==='POST')calls.ors++;r.abort()});
     await pG.route(/nominatim\.openstreetmap\.org/,r=>r.fulfill({status:200,headers:CORS,contentType:'application/json',body:'[]'}));
@@ -577,8 +577,10 @@ END:VCALENDAR`;
     ok(els()-e1===r.ppl,'one new job costs one pair per worker, not the whole matrix again',{added:els()-e1,ppl:r.ppl});
     await pG.evaluate(()=>{tonight.jobs=tonight.jobs.filter(j=>j.id!=="jNEW")});
     const m0=calls.matrix.length;
-    r=await pG.evaluate(async()=>{solve();await warmPlans();const k=Object.keys(RG)[0];return {route:k&&RG[k],bk:JSON.parse(rosterBackup()),use:gUsage()}});
-    ok(calls.route>0&&r.route&&r.route.src==='g'&&r.route.pts.length===3&&Math.round(r.route.min)===20,'lead routes come from Google (line decoded)',r.route);
+    r=await pG.evaluate(async()=>{solve();await warmPlans();const j=tonight.jobs.find(j=>tonight.assign[j.id]&&hasLoc(j));const t=trucksFor(j,tonight.assign[j.id]).trucks.find(t=>t.lead&&hasLoc(t.lead));
+      return {rc:RC[pk(t.lead)+">"+pk(j)],googleLines:Object.values(RG).filter(v=>v.src).length,bk:JSON.parse(rosterBackup()),use:gUsage()}});
+    ok(r.rc&&r.rc[2]==='g'&&[15,20].includes(Math.round(r.rc[0]))&&r.googleLines===0,'Google gives each truck route its minutes (a pair already timed by Google is not asked again); no Google route line is kept (Dec 15)',{rc:r.rc,googleLines:r.googleLines,route:calls.route});
+    ok(!/polyline/i.test(calls.routeMask||'')&&!('polylineQuality' in (calls.routeBody||{})),'Google is not asked for the route line',{mask:calls.routeMask});
     ok(r.use.routes===calls.route,'Settings counts every Google truck route',{use:r.use,route:calls.route});
     ok(calls.matrix.slice(m0).every(b=>b.origins.length===1),'after building, Google is asked per origin only for what is missing');
     ok(Object.values(r.bk.roadTimes).every(v=>v.length===2)&&!JSON.stringify(r.bk).includes('AIzaTEST')&&r.bk.keysLeftOut.google===true,'Google drive times and the Google key stay out of the backup');
@@ -627,7 +629,7 @@ END:VCALENDAR`;
   {
     const pA=await open();await closeModalIfAny(pA);const seen=[];
     await pA.route(/nominatim\.openstreetmap\.org/,r=>{const q=new URL(r.request().url()).searchParams.get('q');seen.push('n:'+q);
-      const road=/Mill|501/.test(q)?[{lat:"34.9532",lon:"-79.7912",display_name:/501/.test(q)?"US 15;US 501, Aberdeen, Moore County, North Carolina, 28387, United States":"Mill Creek Road, Rockingham, Richmond County, North Carolina, 28380, United States",address:{postcode:"28380"}}]:[];
+      const road=/Mill Creek|501/.test(q)?[{lat:"34.9532",lon:"-79.7912",display_name:/501/.test(q)?"US 15;US 501, Aberdeen, Moore County, North Carolina, 28387, United States":"Mill Creek Road, Rockingham, Richmond County, North Carolina, 28380, United States",address:{postcode:"28380"}}]:[];
       r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(road)})});
     await pA.route(/photon\.komoot\.io/,r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"features":[]}'}));
     await pA.route(/geocoding\.geo\.census\.gov/,r=>{const u=new URL(r.request().url()),q=u.searchParams.get('address'),cb=u.searchParams.get('callback');seen.push('c:'+q);
@@ -694,6 +696,54 @@ END:VCALENDAR`;
     await pC.context().close();
   }
 
+  // ---------- 21. Google's terms and costs (Dec 15): route lines from OpenRouteService, map credit, Google-only warning ----------
+  {
+    const pM=await open();await closeModalIfAny(pM);
+    const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST, GET, OPTIONS'};
+    const seen={dirs:0,route:0,mask:''};
+    await pM.route(/openrouteservice\.org/,r=>{
+      if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:CORS});
+      const u=r.request().url(),b=JSON.parse(r.request().postData()||'{}');
+      if(/directions/.test(u)){seen.dirs++;const [a,z]=b.coordinates;
+        return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({features:[{geometry:{coordinates:[a,[(a[0]+z[0])/2+0.01,(a[1]+z[1])/2],z]},properties:{summary:{duration:1800,distance:25}}}]})})}
+      const n=b.locations.length,dur=b.sources.map(()=>b.destinations.map(()=>900)),dist=b.sources.map(()=>b.destinations.map(()=>10));
+      return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({durations:dur,distances:dist})})});
+    await pM.route(/routes\.googleapis\.com/,r=>{
+      if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:CORS});
+      seen.route++;seen.mask=r.request().headers()['x-goog-fieldmask'];
+      return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({routes:[{duration:"1200s",distanceMeters:32186}]})})});
+    r=await pM.evaluate(async()=>{loadSample();routeSetCfg({key:"ORSKEY"});gSetCfg({key:"AIzaTESTKEY_1234567890abcdef"});
+      RG["1.0000,1.0000>2.0000,2.0000"]={pts:[[1,1],[2,2]],min:5,mi:5,src:"g",d:dayNum()};gPurge();
+      const oldGoogleLine=!!RG["1.0000,1.0000>2.0000,2.0000"];
+      await warmBeforeSolve();solve();await warmPlans();
+      const j=tonight.jobs.find(j=>tonight.assign[j.id]&&hasLoc(j));const t=trucksFor(j,tonight.assign[j.id]).trucks.find(t=>t.lead&&hasLoc(t.lead));const k=pk(t.lead)+">"+pk(j);
+      tab="tonight";todayOpen[3]=true;render();
+      const map=document.querySelector('svg.map');
+      return {oldGoogleLine,line:RG[k],rc:RC[k],googleLines:Object.values(RG).filter(v=>v.src).length,poly:map?map.querySelectorAll('polyline').length:0,
+        credit:(document.querySelector('svg.map')?.closest('details')?.textContent||''),warn:!!document.querySelector('#gOnlyWarn')}});
+    ok(!r.oldGoogleLine,'route lines saved from Google before this version are dropped');
+    ok(r.line&&!r.line.src&&r.line.pts.length===3&&r.rc&&r.rc[2]==='g'&&Math.round(r.rc[0])===20&&r.googleLines===0,'truck route: the line comes from OpenRouteService, the minutes from Google',r);
+    ok(seen.dirs>0&&seen.route>0&&!/polyline/i.test(seen.mask),'Google is asked for minutes and miles only, OpenRouteService for the line',seen);
+    ok(r.poly>0&&/OpenStreetMap contributors/.test(r.credit)&&/openrouteservice/.test(r.credit),'the crew map draws the OpenRouteService line and credits the map data',{poly:r.poly,credit:r.credit.slice(-200)});
+    ok(!r.warn,'no Google-only warning when OpenRouteService is set up');
+    r=await pM.evaluate(async()=>{const before={dirs:0};const n0=Object.keys(RG).length;await warmPlans();return {n:Object.keys(RG).length-n0}});
+    const r0=seen.route;await pM.evaluate(async()=>{routeMiss.clear();await warmPlans()});
+    ok(seen.route===r0,'a truck route already timed by Google is not asked again',{before:r0,after:seen.route});
+    r=await pM.evaluate(()=>{routeSetCfg({});tab="tonight";render();const w=!!document.querySelector('#gOnlyWarn');tab="settings";render();
+      return {w,credit:document.querySelector('#mapCredit')?.innerText||'',month:gMonth(),local:dayKey(new Date()).slice(0,7),cap:/Limits \(don't skip\)/.test(document.querySelector('#googleCard')?.innerHTML||'')}});
+    ok(r.w,'Today warns when Google is doing all the drive times (no OpenRouteService key)');
+    ok(/OpenStreetMap contributors/.test(r.credit)&&/Google/.test(r.credit),'Settings credits the map data, Google included when a Google key is set',r.credit);
+    ok(r.month===r.local,'the Google counter uses this device\'s month',r);
+    ok(r.cap,'Google key setup asks for usage limits');
+    ok(pM.errs.length===0,'no script errors (Google terms and costs)',pM.errs);await pM.context().close();
+  }
+  // ---------- 22. no real phone numbers in the public repo (Dec 15) ----------
+  {
+    const fs=require('fs');const files=['index.html','tests/checks.js','HANDOFF.md','CHANGELOG.md','README.md','tools/copy-jobs.gs'];
+    const bad=[];for(const f of files){const t=fs.readFileSync(path.resolve(__dirname,'..',f),'utf8');
+      for(const m of t.matchAll(/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/g))if(!/555[-. ]01\d\d/.test(m[0]))bad.push(f+': '+m[0])}
+    ok(bad.length===0,'only made-up 555-01xx phone numbers in the repo',bad);
+  }
   // ---------- 14. version and What's new are in step ----------
   r=await p.evaluate(()=>({v:APP_VERSION,top:CHANGELOG[0].v,shown:document.querySelector('#appVer').textContent}));
   ok(r.v===r.top&&r.shown==="v"+r.v,'APP_VERSION matches the newest What\'s new entry',r);
