@@ -746,6 +746,13 @@ END:VCALENDAR`;
       for(const m of t.matchAll(/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/g))if(!/555[-. ]01\d\d/.test(m[0]))bad.push(f+': '+m[0])}
     ok(bad.length===0,'only made-up 555-01xx phone numbers in the repo',bad);
   }
+  // ---------- 23. no company logo or name in the app (Dec 15) ----------
+  {
+    const fs=require('fs');const html=fs.readFileSync(path.resolve(__dirname,'..','index.html'),'utf8');
+    const live=html.replace(/const CHANGELOG=\[[\s\S]*?\n\];/,'');   // old What's new entries may mention the old logo
+    ok(!/Phoenix|Spirit Group|Helix|\bPSG\b/i.test(live),'the app shows no company logo or name');
+    ok(/<link rel="icon" type="image\/png" href="data:image\/png;base64,/.test(html)&&/<link rel="apple-touch-icon" href="data:image\/png;base64,/.test(html)&&/<img class="brand" alt=""/.test(html),'the app keeps its own icon in the header, tab and home screen');
+  }
   // ---------- 14. version and What's new are in step ----------
   r=await p.evaluate(()=>({v:APP_VERSION,top:CHANGELOG[0].v,shown:document.querySelector('#appVer').textContent}));
   ok(r.v===r.top&&r.shown==="v"+r.v,'APP_VERSION matches the newest What\'s new entry',r);

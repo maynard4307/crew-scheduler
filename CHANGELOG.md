@@ -2,6 +2,11 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.15-c — Dec 15, 2026
+
+**Fixed**
+- The company logo is gone from the top of the app and from the home-screen icon. Crew Scheduler now has its own plain calendar icon, so it looks the same for any company.
+
 ## 2026.12.15-b — Dec 15, 2026
 
 **Fixed**

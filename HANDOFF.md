@@ -4,7 +4,7 @@
 
 - Live app: https://maynard4307.github.io/crew-scheduler/
 - Repository: https://github.com/maynard4307/crew-scheduler (public; GitHub Pages from `main`, root)
-- Current version: **2026.12.15-b** (shown in the app's top bar; tap it for What's new)
+- Current version: **2026.12.15-c** (shown in the app's top bar; tap it for What's new)
 - Owner: maynard4307 · Primary user: the owner's brother (dispatcher, iPhone + PC)
 
 ## 1. What it's for
@@ -26,7 +26,7 @@ Tabs: **Today · Workers · History · ⚙ Settings** (since 2026.11.11-a; befor
 - **Today**: the daily 1-2-3 flow only. Rare actions (Paste titles, Start new day, Download CSV, Save to History, Clear crews) are under **More** menus. Fixed bottom action bar shows the one next step.
 - **Workers**: people, plus Can't work together / Work well together (shown in each worker's profile too).
 - **History**: unchanged.
-- **Header**: Phoenix Spirit Group (PSG) square logo left of the title, embedded as a data-URI PNG (`.brand`, on a white tile so it reads in dark mode); the same logo is the favicon / apple-touch-icon. Chosen over the wide "Phoenix Spirit Group / A Helix Company" logo because it stays legible at 34–40 px.
+- **Header**: a plain Crew Scheduler calendar icon (blue tile, white calendar) left of the title, embedded as a data-URI PNG (`.brand`); the same icon is the favicon (64 px) and apple-touch-icon (180 px). No company logo or name since 2026.12.15-c (Justin: make it generic). The PSG-specific parts left are the calendar title format the paste reader knows and `CAL_NAME` in `tools/copy-jobs.gs`.
 - **⚙ Settings**: Scheduling rules (numbers, checkboxes) → Temp agency (switch + agency list) → Connections (Road drive times key, Google Maps key (optional), AI key, Type jobs in plain English) → Backup & restore (+ download app) → Help & updates (how-to topics, What's new, support pack) → Delete data. Jump chips at the top.
 - Per-job and per-lead settings stay on the job / worker form.
 - **Plain-English job entry** (off by default, Settings → Type jobs in plain English): when on, + Add a job / Edit job shows a “Type the job in plain English” box and **Fill in the form** button above the fields.
@@ -56,7 +56,7 @@ Tabs: **Today · Workers · History · ⚙ Settings** (since 2026.11.11-a; befor
 
 ## 4. How it's built
 
-- **One file:** `index.html` (HTML + CSS + vanilla JS, no build step). JSZip 3.10.1 is pasted into the first `<script>` block (KMZ/zip import and support-pack zips), so the file is about 495 KB. The only outside scripts are loaded on demand: the US Census geocoder by JSONP (`censusJSONP`) and, with a Google key, the Maps JavaScript API (Geocoder only). To update JSZip, replace that block with the new `dist/jszip.min.js`.
+- **One file:** `index.html` (HTML + CSS + vanilla JS, no build step). JSZip 3.10.1 is pasted into the first `<script>` block (KMZ/zip import and support-pack zips), so the file is about 490 KB. The only outside scripts are loaded on demand: the US Census geocoder by JSONP (`censusJSONP`) and, with a Google key, the Maps JavaScript API (Geocoder only). To update JSZip, replace that block with the new `dist/jszip.min.js`.
 - **Runs in the browser**; nothing runs on a server. Works as the GitHub Pages site, a downloaded `.html` file (PC/Android), and a Claude artifact (limited — see §7).
 
 ### Data storage (all on the device)
@@ -185,3 +185,4 @@ Never commit backups, support packs, CSVs or keys (`.gitignore` blocks `*.json`,
 | Dec 14, 2026 | 2026.12.14-a: Google for truck routes only (Justin chose it after $30.41 of Routes API in 4 days, all Routes API per his billing report). Causes found: every build asked Google for everyone × every job plus leads ↔ everyone in both directions; one new job or worker re-asked the whole row including saved pairs; each rebuild made new meet spots (new paid pairs); each device and the downloaded copy keep their own times and Google times aren't in backups; traffic doubles the price. Now: ORS does every many-pairs time when its key is set; Google draws each truck's route; Google-only setups ask just the missing pairs, one way, leads to workers within 30 mi, no meet spots. Per-device monthly counter on the Google card. Not checked against the real Google service from here (mocked in tests). |
 | Dec 15, 2026 | 2026.12.15-a, after a full review (Justin chose the high-priority release): real customer names, phones, job addresses and WO/PO numbers replaced with made-up ones in the app, tests and docs (the repo is public); a test now fails on any phone number that isn't 555-01xx. Google no longer draws route lines on our OpenStreetMap-based map (Google Maps Service Terms 20.2 and 6.2): Google gives truck minutes and miles, ORS gives the line and meet spots, and with no ORS key the map is straight lines. Map data credit added (OSM, openrouteservice, Census, Photon, Google). Today warns when Google does all the drive times; the Google setup step now says a budget only emails, set limits in Quotas. Google monthly count uses the local month. Stray `page.html`/`page.png` removed from the site. Still open with Justin: what the copied group text shows (phones, home addresses), and whether to rewrite git history to remove the old contacts |
 | Dec 15, 2026 | 2026.12.15-b: Google traffic option removed (Justin: “can we remove Include traffic at the morning drive time”). Traffic-aware Routes requests are billed as Pro, about twice the Essentials price. `gKind` is always `g`, `gPref` always `TRAFFIC_UNAWARE`, no `departureTime`, `gDepart` deleted; on load a saved `traffic` setting is deleted and any `gt` times are dropped (`gPurge("g")`) so they are asked again without traffic. A restored backup with `traffic` in it is ignored |
+| Dec 15, 2026 | 2026.12.15-c: PSG logo removed (Justin: “remove psg logo and made it generic”). Header, favicon and home-screen icon are a neutral calendar icon drawn for the app; the old What's new entries still mention the logo as history |
