@@ -2,6 +2,11 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.15-b — Dec 15, 2026
+
+**Fixed**
+- The Google Maps option “Include traffic at the morning drive time” is gone. Google charged about twice as much for each drive time with traffic, so truck drive times are now always asked without it. Phones and computers that had it on are switched off on their own, and their traffic drive times are looked up again the normal way.
+
 ## 2026.12.15-a — Dec 15, 2026
 
 **Fixed**

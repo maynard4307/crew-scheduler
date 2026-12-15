@@ -362,7 +362,7 @@ END:VCALENDAR`;
     const store=await pS.evaluate(()=>STORE);
     ok(used.every(k=>store[k]),'every localStorage key the app uses is listed in STORE (backup/pack decision made)',used.filter(k=>!store[k]));
     // every field on the Settings tab is a scheduling setting (roster.settings) or a known device setting
-    const SETTINGS_FIELDS={aiModel:'crew_ai.model',aiAuto:'crew_ai.autoNotes',jtOn:'crew_jobtext.on',jtEngine:'crew_jobtext.engine',jtModel:'crew_jobtext.geminiModel',routeKey:'KEY',aiKey:'KEY',jtKey:'KEY',gKey:'KEY',g_geo:'crew_google.geo',g_routes:'crew_google.routes',g_traffic:'crew_google.traffic'};
+    const SETTINGS_FIELDS={aiModel:'crew_ai.model',aiAuto:'crew_ai.autoNotes',jtOn:'crew_jobtext.on',jtEngine:'crew_jobtext.engine',jtModel:'crew_jobtext.geminiModel',routeKey:'KEY',aiKey:'KEY',jtKey:'KEY',gKey:'KEY',g_geo:'crew_google.geo',g_routes:'crew_google.routes'};
     r=await pS.evaluate(()=>{loadSample();roster.settings.tempAgency=true;roster.settings.agencies=[{id:"ag1",name:"Labor Co",address:"1 Main St",phone:"910",note:"n",lat:35,lng:-79,geoLabel:""}];save("roster");tab="settings";render();
       document.querySelectorAll('details').forEach(d=>d.open=true);
       return [...document.querySelectorAll('#app input,#app select,#app textarea')].map(e=>({id:e.id,set:e.dataset.set||'',agf:e.dataset.agf||'',type:e.type}))});
@@ -587,15 +587,17 @@ END:VCALENDAR`;
     ok(r.bk.device.crew_google&&r.bk.device.crew_google.routes===true&&r.bk.device.crew_google.geo===true,'backup carries the Google switches',r.bk.device);
     await pG.evaluate(()=>{tab="settings";render()});
     ok(/truck route/.test(await pG.locator('#gUsage').innerText()),'Settings shows this month\'s Google requests');
-    // traffic switch: old Google times forgotten, OpenRouteService ones kept, new requests ask for traffic
-    await pG.evaluate(()=>{RC["1.0000,1.0000>2.0000,2.0000"]=[5,5]});
-    await pG.check('#g_traffic');
-    r=await pG.evaluate(async()=>{const before=gCount();routeMiss.clear();await warmBeforeSolve();return {before,ors:!!RC["1.0000,1.0000>2.0000,2.0000"],after:Object.values(RC).filter(v=>v[2]==="gt").length,g:Object.values(RC).filter(v=>v[2]==="g").length}});
-    ok(r.before===0&&r.after>0&&r.g===0,'turning traffic on looks drive times up again with traffic',r);
-    ok(r.ors,'switching traffic keeps the free OpenRouteService times',r);
-    ok(calls.matrix[calls.matrix.length-1].routingPreference==='TRAFFIC_AWARE','traffic requests ask Google for traffic');
+    // Dec 15: the traffic option is gone; a device that had it on is switched off and its traffic times are looked up again
+    ok(await pG.locator('#g_traffic').count()===0&&!/traffic at the morning/i.test(await pG.locator('#googleCard').innerText()),'Settings has no Google traffic option (Dec 15)');
+    await pG.evaluate(()=>{const c=gCfg();c.traffic=true;gSetCfg(c);const k=Object.keys(RC).find(k=>RC[k][2]==="g");RC[k][2]="gt";rcSave();RC["1.0000,1.0000>2.0000,2.0000"]=[5,5];rcSave()});
+    await pG.reload();await closeModalIfAny(pG);
+    r=await pG.evaluate(async()=>{const c=gCfg(),gt=Object.values(RC).filter(v=>v[2]==="gt").length;routeMiss.clear();await warmBeforeSolve();solve();await warmPlans();
+      return {traffic:'traffic' in c,gt,ors:!!RC["1.0000,1.0000>2.0000,2.0000"],gtAfter:Object.values(RC).filter(v=>v[2]==="gt").length,g:Object.values(RC).filter(v=>v[2]==="g").length}});
+    ok(!r.traffic&&r.gt===0&&r.gtAfter===0&&r.g>0,'a device that had traffic on is switched off and its traffic drive times are dropped',r);
+    ok(r.ors,'OpenRouteService times are kept when traffic times are dropped',r);
+    ok(calls.matrix.every(b=>b.routingPreference==='TRAFFIC_UNAWARE'&&!('departureTime' in b))&&(!calls.routeBody||(calls.routeBody.routingPreference==='TRAFFIC_UNAWARE'&&!('departureTime' in calls.routeBody))),'Google is never asked for traffic');
     // 30-day rule
-    r=await pG.evaluate(()=>{const k=Object.keys(RC).find(k=>RC[k][2]==="gt");RC[k][3]-=31;gPurge();return !RC[k]});
+    r=await pG.evaluate(()=>{const k=Object.keys(RC).find(k=>RC[k][2]==="g");RC[k][3]-=31;gPurge();return !RC[k]});
     ok(r,'Google drive times older than 30 days are dropped');
     // Google refuses a truck route (key locked to another site): say why, fall back to OpenRouteService, stop asking this session
     routesMode='referer';
