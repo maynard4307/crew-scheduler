@@ -2,10 +2,19 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.15-a — Dec 15, 2026
+
+**Fixed**
+- The map's road lines and meet spots now come only from OpenRouteService. Google's rules don't allow its routes on a map that isn't Google's, so Google now gives each truck's drive time and miles and nothing else. Without an OpenRouteService key the map shows straight lines.
+- The map now credits where its data comes from (OpenStreetMap, openrouteservice, the US Census Bureau and Photon, and Google when it's set up), under the crew map and in Settings → Connections.
+- When Google is doing all the drive times on this phone or computer (no OpenRouteService key), Today now says so, because that costs much more. The Google setup steps now also say to set limits in Google's Quotas page, since a Google budget only sends an email.
+- The Google request count in Settings now starts each month at local midnight instead of a few hours early.
+- The example names, phone numbers and addresses in the app's help text are now made up.
+
 ## 2026.12.14-a — Dec 14, 2026
 
 **New**
-- Google Maps costs much less: drive times between everyone (each worker to each job, leads and workers) now come from the free OpenRouteService, and Google is used only for each truck's route from the lead's home to the job. A day's crews now take a handful of Google requests instead of over a thousand.
+- Google Maps costs much less: drive times between everyone (each worker to each job, leads and workers) now come from the free OpenRouteService, and Google is used only for each truck's route from the lead's home to the job. With an OpenRouteService key set up, a day's crews now take a handful of Google requests instead of over a thousand.
 - Settings → Google Maps shows how many Google requests this phone or computer made this month (drive times, truck routes, address lookups), so you can match it against your Google bill.
 
 **Fixed**

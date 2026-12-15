@@ -166,10 +166,11 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.12.14-a";
+const APP_VERSION="2026.12.15-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
- {v:"2026.12.14-a",date:"Dec 14, 2026",added:["Google Maps costs much less: drive times between everyone (each worker to each job, leads and workers) now come from the free OpenRouteService, and Google is used only for each truck's route from the lead's home to the job. A day's crews now take a handful of Google requests instead of over a thousand.", "Settings → Google Maps shows how many Google requests this phone or computer made this month (drive times, truck routes, address lookups), so you can match it against your Google bill."],fixed:["Drive times already saved are no longer looked up and paid for again when one new job or worker is added.", "A drive time saved one way (lead to worker) is used for the other way too, instead of paying for both.", "With a Google key and no OpenRouteService key, Google is asked only for the pairs still missing, leads only for workers within 30 miles, and never for meet spots (which change on every rebuild)."]},
+ {v:"2026.12.15-a",date:"Dec 15, 2026",fixed:["The map's road lines and meet spots now come only from OpenRouteService. Google's rules don't allow its routes on a map that isn't Google's, so Google now gives each truck's drive time and miles and nothing else. Without an OpenRouteService key the map shows straight lines.", "The map now credits where its data comes from (OpenStreetMap, openrouteservice, the US Census Bureau and Photon, and Google when it's set up), under the crew map and in Settings → Connections.", "When Google is doing all the drive times on this phone or computer (no OpenRouteService key), Today now says so, because that costs much more. The Google setup steps now also say to set limits in Google's Quotas page, since a Google budget only sends an email.", "The Google request count in Settings now starts each month at local midnight instead of a few hours early.", "The example names, phone numbers and addresses in the app's help text are now made up."]},
+ {v:"2026.12.14-a",date:"Dec 14, 2026",added:["Google Maps costs much less: drive times between everyone (each worker to each job, leads and workers) now come from the free OpenRouteService, and Google is used only for each truck's route from the lead's home to the job. With an OpenRouteService key set up, a day's crews now take a handful of Google requests instead of over a thousand.", "Settings → Google Maps shows how many Google requests this phone or computer made this month (drive times, truck routes, address lookups), so you can match it against your Google bill."],fixed:["Drive times already saved are no longer looked up and paid for again when one new job or worker is added.", "A drive time saved one way (lead to worker) is used for the other way too, instead of paying for both.", "With a Google key and no OpenRouteService key, Google is asked only for the pairs still missing, leads only for workers within 30 miles, and never for meet spots (which change on every rebuild)."]},
  {v:"2026.12.10-c",date:"Dec 10, 2026",fixed:["Job addresses on country roads and highways now find the actual house number much more often. The free US Census lookup was being blocked by the browser and is now asked properly; it knows addresses like “300 Mill Creek Rd, Rockingham” and “12000 US 501, Aberdeen” that the map services only know as a road.","When only the road is found (not the house number), the job now says “Found the road, but not the house number” instead of “Only matched the town center”, and a Google key (if you have one) gets a try first.","Jobs already marked in orange: tap Look up again on the Today warning to try them with the better lookup."]},
  {v:"2026.12.10-b",date:"Dec 10, 2026",added:["New close-out status ➡️ Carried over: the crew worked but the job isn't finished and keeps going the next day. The four statuses are now ✅ Completed, ➡️ Carried over, 🌧 Rained out and ❌ Cancelled, and every one still takes that day's note and crew changes.","When a carried-over or rained-out job is on the next day's jobs, it shows “↩ From yesterday” with that day's status, note, crew and crew changes. Tap Keep same crew to lock the same people to it (tap again to undo).","Nothing gets lost: if a carried-over or rained-out job isn't on the next day's jobs, step 1 lists it with Add (or Add all) and Not coming back.","History: a job that ran several days shows “Day 2 of 3 of this job” with every day's status, note and crew, and links to the other days."]},
  {v:"2026.12.10-a",date:"Dec 10, 2026",fixed:["Google Maps in the downloaded copy: when Google turns the key down, the app now says the real reason (a key locked to the website, a wrong key, Maps JavaScript API not turned on, or the limit reached) instead of always blaming the website lock. A key with no website lock works in the downloaded copy.","A Google key that's turned down no longer leaves address lookups (or the Settings Test button) waiting forever: the app moves on to the free lookups."]},
@@ -1230,13 +1231,13 @@ async function orsMatrix(origins,dests){
   rcSave();return n;
 }
 async function orsRoute(a,b){
-  const k=pk(a)+">"+pk(b);if(RG[k])return RG[k];if(routeMiss.has("g:"+k))return null;
+  const k=pk(a)+">"+pk(b);if(RG[k])return RG[k];if(routeMiss.has("o:"+k))return null;
   const j=await ors("/v2/directions/driving-car/geojson",{coordinates:[[+a.lng,+a.lat],[+b.lng,+b.lat]],units:"mi",radiuses:[-1,-1]});
-  const f=j&&j.features&&j.features[0];if(!f){routeMiss.add("g:"+k);return null}
+  const f=j&&j.features&&j.features[0];if(!f){routeMiss.add("o:"+k);return null}
   let pts=f.geometry.coordinates.map(c=>[+c[1].toFixed(5),+c[0].toFixed(5)]);
   const step=Math.ceil(pts.length/250);if(step>1)pts=pts.filter((p,i)=>i%step===0||i===pts.length-1);
   const sm=(f.properties&&f.properties.summary)||{};
-  RG[k]={pts,min:(sm.duration||0)/60,mi:sm.distance||0};RC[k]=[RG[k].min,RG[k].mi];rcSave();
+  RG[k]={pts,min:(sm.duration||0)/60,mi:sm.distance||0};if(!gTimed(k))RC[k]=[RG[k].min,RG[k].mi];rcSave();   // a Google time for this leg stays
   return RG[k];
 }
 function routeErrText(e){
@@ -1350,9 +1351,10 @@ const gWp=p=>({location:{latLng:{latitude:+(+p.lat).toFixed(5),longitude:+(+p.ln
 const gPref=()=>gCfg().traffic?"TRAFFIC_AWARE":"TRAFFIC_UNAWARE";
 /* What this device asked Google for this month (Justin, Dec 14, 2026: $30 of Routes API in 4 days). Google bills each
    origin-destination pair of a matrix, each route and each address lookup; this is the same count, kept per month. */
-function gUse(kind,n){try{const m=new Date().toISOString().slice(0,7);let u=lsGet("crew_gusage");if(!u||u.m!==m)u={m,matrix:0,routes:0,geo:0};
+const gMonth=()=>dayKey(new Date()).slice(0,7);   // this month on this device's clock (not UTC)
+function gUse(kind,n){try{const m=gMonth();let u=lsGet("crew_gusage");if(!u||u.m!==m)u={m,matrix:0,routes:0,geo:0};
   u[kind]=(u[kind]||0)+n;lsSet("crew_gusage",u)}catch(e){}}
-function gUsage(){const u=lsGet("crew_gusage"),m=new Date().toISOString().slice(0,7);return u&&u.m===m?u:{m,matrix:0,routes:0,geo:0}}
+function gUsage(){const u=lsGet("crew_gusage"),m=gMonth();return u&&u.m===m?u:{m,matrix:0,routes:0,geo:0}}
 async function gMatrix(origins,dests){
   origins=uniqPts(origins);dests=uniqPts(dests);if(!origins.length||!dests.length)return 0;
   const kind=gKind(),dep=gCfg().traffic?gDepart():null;let n=0;
@@ -1369,27 +1371,22 @@ async function gMatrix(origins,dests){
   }
   rcSave();return n;
 }
-function decodePolyline(s){
-  const pts=[];let i=0,lat=0,lng=0;
-  while(i<s.length){for(const which of [0,1]){let b,sh=0,res=0;do{b=s.charCodeAt(i++)-63;res|=(b&31)<<sh;sh+=5}while(b>=32&&i<=s.length);
-    const d=res&1?~(res>>1):res>>1;if(which===0)lat+=d;else lng+=d}pts.push([+(lat/1e5).toFixed(5),+(lng/1e5).toFixed(5)])}
-  return pts;
-}
+/* Google's terms (Routes API, 20.2) don't allow its routes on a non-Google map, so Google gives only each truck's
+   minutes and miles. The route line on the crew map and the meet points along it come from OpenRouteService. */
+const gTimed=k=>{const v=RC[k];return !!v&&(v[2]==="g"||v[2]==="gt")};
 async function gRoute(a,b){
   const k=pk(a)+">"+pk(b);
-  const body={origin:gWp(a),destination:gWp(b),travelMode:"DRIVE",routingPreference:gPref(),polylineQuality:"OVERVIEW"};
+  const body={origin:gWp(a),destination:gWp(b),travelMode:"DRIVE",routingPreference:gPref()};
   const dep=gCfg().traffic?gDepart():null;if(dep)body.departureTime=dep;
-  const j=await gPost("https://routes.googleapis.com/directions/v2:computeRoutes",body,"routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline");
+  const j=await gPost("https://routes.googleapis.com/directions/v2:computeRoutes",body,"routes.duration,routes.distanceMeters");
   gUse("routes",1);
   const r=j&&j.routes&&j.routes[0];if(!r){routeMiss.add("g:"+k);return null}
-  let pts=decodePolyline((r.polyline&&r.polyline.encodedPolyline)||"");
-  const step=Math.ceil(pts.length/250);if(step>1)pts=pts.filter((p,i)=>i%step===0||i===pts.length-1);
-  RG[k]={pts,min:parseFloat(r.duration||"0")/60,mi:(r.distanceMeters||0)/1609.344,src:gKind(),d:dayNum()};RC[k]=[RG[k].min,RG[k].mi,gKind(),dayNum()];rcSave();
-  return RG[k];
+  const t={min:parseFloat(r.duration||"0")/60,mi:(r.distanceMeters||0)/1609.344};RC[k]=[t.min,t.mi,gKind(),dayNum()];rcSave();
+  return t;
 }
 /* Road times between many places (everyone → every job, leads ↔ workers, meet spots) come from OpenRouteService,
    which is free. Google bills each pair, so it does them only when there's no OpenRouteService key, and then only the
-   pairs still missing (gPairs). Google draws each truck's route (roadRoute). (Justin chose this Dec 14, 2026.) */
+   pairs still missing (gPairs). Google times each truck's route (roadRoute). (Justin chose this Dec 14, 2026.) */
 const gMatrixOnly=()=>gRoutesOn()&&!routeCfg().key;
 async function roadMatrix(o,d){
   if(routeCfg().key)return orsMatrix(o,d);
@@ -1405,10 +1402,16 @@ async function gPairs(pairs){
 }
 const haveTime=(a,b)=>pk(a)===pk(b)||!!RC[pk(a)+">"+pk(b)]||!!RC[pk(b)+">"+pk(a)]||routeMiss.has(pk(a)+">"+pk(b));
 const G_NEAR_MI=30;   // Google only: a lead and a worker farther apart than this (straight line) never share a truck closely enough to need a real time
+/* A truck's route, lead's home → job: the line (map, meet points) from OpenRouteService; the minutes and miles from
+   Google when it's on (else from that same OpenRouteService route). Each is asked once. */
+const needLine=k=>!!routeCfg().key&&!RG[k]&&!routeMiss.has("o:"+k);
+const needGTime=k=>gRoutesOn()&&!gTimed(k)&&!routeMiss.has("g:"+k);
 async function roadRoute(a,b){
-  const k=pk(a)+">"+pk(b);if(RG[k])return RG[k];if(routeMiss.has("g:"+k))return null;
-  if(gRoutesOn()){try{return await gRoute(a,b)}catch(e){gFail(e);if(!routeCfg().key)throw e}}
-  return orsRoute(a,b);
+  const k=pk(a)+">"+pk(b);let got=null,err=null;
+  if(needLine(k)){try{got=await orsRoute(a,b)}catch(e){err=e}}
+  if(needGTime(k)){try{got=await gRoute(a,b)||got}catch(e){gFail(e);if(!routeCfg().key)throw e}}
+  if(err&&!got)throw err;
+  return got;
 }
 /* Drop drive times that shouldn't be used: Google ones older than 30 days, and (when keep is given) Google times not of
    that kind ("ors" = every Google time), so switching the traffic option looks them up again. OpenRouteService times
@@ -1416,11 +1419,13 @@ async function roadRoute(a,b){
 function gPurge(keep){
   let n=0;const old=v=>dayNum()-(v||0)>=G_KEEP_DAYS;
   for(const [k,v] of Object.entries(RC)){const src=v[2]||"ors";if(src!=="ors"&&(old(v[3])||(keep&&src!==keep))){delete RC[k];n++}}
-  for(const [k,v] of Object.entries(RG)){const src=v.src||"ors";if(src!=="ors"&&(old(v.d)||(keep&&src!==keep))){delete RG[k];n++}}
+  for(const [k,v] of Object.entries(RG))if(v&&v.src){delete RG[k];n++}   // route lines from Google (before 2026.12.15-a) aren't kept
   for(const [k,v] of Object.entries(geoCache))if(k.startsWith("g|")&&(!v||old(v.d)))delete geoCache[k];
   routeMiss.clear();if(n)rcSave();return n;
 }
 try{gPurge();lsSet("crew_geo",geoCache)}catch(e){}
+/* Credit the map data (OpenStreetMap's licence, the Nominatim and OpenRouteService terms; Google when its results are used). */
+const MAP_CREDIT=()=>`Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · drive times and routes by <a href="https://openrouteservice.org" target="_blank" rel="noopener">openrouteservice</a> (HeiGIT) · addresses also from the US Census Bureau and Photon${gReady()?" · some addresses and truck drive times from Google":""}`;
 const gCount=()=>Object.values(RC).filter(v=>v[2]==="g"||v[2]==="gt").length;
 /* Workers whose home spot came from Google more than 30 days ago: look them up again (keep the old spot if nothing is found). */
 async function gRefreshOld(){
@@ -1459,7 +1464,7 @@ function planPairs(){
   if(!tonight.assign)return {pairs,geo};
   for(const j of tonight.jobs){const c=tonight.assign[j.id];if(!c||!hasLoc(j))continue;
     for(const t of trucksFor(j,c).trucks){if(!t.lead||!hasLoc(t.lead))continue;
-      if(!RG[pk(t.lead)+">"+pk(j)]&&!routeMiss.has("g:"+pk(t.lead)+">"+pk(j)))geo.push([t.lead,j]);
+      {const k=pk(t.lead)+">"+pk(j);if(needLine(k)||needGTime(k))geo.push([t.lead,j]);}
       const pl=planTruck(j,t);if(!pl)continue;
       let prev=t.lead;for(const st of pl.stops){pairs.push([prev,st.at]);prev=st.at}pairs.push([prev,j]);
       for(const w of t.crew){const g=legFor(j,w,t);if(!g)continue;
@@ -2144,6 +2149,7 @@ function rResults(){
   if(sk.length)h+=`<div class="bad"><b>⚠ ${sk.length} job${sk.length>1?"s are":" is"} NOT on this schedule:</b> ${sk.map(x=>`${esc(x.j.name)} (${esc(x.why)})`).join("; ")}. ${sk.some(x=>!hasLoc(x.j))?`Fix the location in step 1, then tap Rebuild.`:`Tap Rebuild to give ${sk.length>1?"them":"it"} a crew.`}</div>`;
   if(!prob&&!sk.length)h+=`<div class="good">Every truck has a lead and a full crew, with no conflicts.</div>`;
   h+=tempBanner(free.length);
+  if(gMatrixOnly())h+=`<div class="warn" id="gOnlyWarn">💲 Google is doing all the drive times on this device, and Google charges for every pair. Add the free OpenRouteService key in <a href="#" data-act="goRoute">Settings → Road drive times</a> so Google only times each truck's route.</div>`;
   if(routeLastErr)h+=`<div class="warn">${esc(routeLastErr)}${onClaudePage()?"":` <a href="#" data-act="goRoute">Open Road drive times</a>`}</div>`;
   if(gLastErr&&gLastErr!==routeLastErr)h+=`<div class="warn">${esc(gLastErr)} <a href="#" data-act="goGoogle">Open Google Maps settings</a></div>`;
   else if(warmBusy)h+=`<div class="small muted" style="margin-top:6px">Getting road drive times…</div>`;
@@ -2208,7 +2214,7 @@ function rMap(jobs){
   const used=assignedIds();
   availableWorkers().filter(hasLoc).forEach(w=>{s+=`<circle cx="${X(w)}" cy="${Y(w)}" r="5" fill="${used.has(w.id)?"var(--card)":"var(--muted)"}" stroke="var(--ink)" stroke-width="1.5"><title>${esc(w.name)} (home)</title></circle>`});
   jobs.forEach((j,i)=>{s+=`<rect x="${X(j)-7}" y="${Y(j)-7}" width="14" height="14" rx="3" fill="${colorFor(i)}"><title>${esc(j.name)}</title></rect><text x="${X(j)+10}" y="${Y(j)+4}" font-size="12" fill="var(--ink)">${esc(j.name.slice(0,22))}</text>`});
-  s+=`</svg><div class="small muted">■ jobs &nbsp; ○ homes (grey = not assigned). Solid = lead's truck to job (the real road route once road times are on), dashed = worker to where they join (dot = meet spot).</div></details>`;
+  s+=`</svg><div class="small muted">■ jobs &nbsp; ○ homes (grey = not assigned). Solid = lead's truck to job (the real road route once OpenRouteService is set up), dashed = worker to where they join (dot = meet spot).<br>${MAP_CREDIT()}</div></details>`;
   return s;
 }
 function rWorkers(){
@@ -2271,11 +2277,11 @@ function rGoogleSettings(){
   <div class="row" style="margin-top:10px"><button class="b p" data-act="gSave">Save</button><button class="b" data-act="gTest" ${c.key?"":"disabled"}>Test</button>${c.key?`<button class="b" data-act="gRemove" style="color:var(--bad)">Remove key</button>`:""}</div>
   <details class="hsec" id="gHow"><summary>How to get a Google key (about 10 minutes)</summary><ol class="small" style="padding-left:20px">
   <li>Go to <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a>, sign in, and create a project called “Crew Scheduler”.</li>
-  <li><b>Billing</b>: add a card (Google requires one). Then <b>Billing → Budgets &amp; alerts</b>: set a $5 budget so you get an email if it ever costs anything.</li>
+  <li><b>Billing</b>: add a card (Google requires one). Then <b>Billing → Budgets &amp; alerts</b>: set a $5 budget so you get an email if it ever costs anything. A budget only sends an email; it doesn't stop charges. The limits below do.</li>
   <li><b>APIs &amp; Services → Library</b>: turn on <b>Geocoding API</b>, <b>Routes API</b> and <b>Maps JavaScript API</b>.</li>
   <li><b>APIs &amp; Services → Credentials → Create credentials → API key</b>.</li>
   <li>Edit the key. Under <b>Application restrictions</b> pick <b>Websites</b> and add <code>https://maynard4307.github.io/*</code>. Under <b>API restrictions</b> pick those three APIs. Save.</li>
-  <li>Optional: <b>APIs &amp; Services → Routes API → Quotas</b>: set a daily cap.</li>
+  <li><b>Limits (don't skip):</b> in <b>Google Maps Platform → Quotas</b>, pick each API and lower its limits. Where a per-day limit is listed, set one: about 200 truck routes and 100 address lookups a day is plenty here. When a limit is reached, the app says so and uses the free services.</li>
   <li>Copy the key, paste it above, tap <b>Save</b>, then <b>Test</b>.</li></ol>
   <p class="small muted">Cost: each Google service has a free amount every month (about 10,000 address lookups and 10,000 drive times; about 5,000 with traffic). With OpenRouteService set up, Google is asked for about one route per truck, so a normal month should stay inside that. Without it, every worker-to-job pair is a paid drive time. Check <b>Billing → Reports</b> in Google Cloud (group by SKU) to see what was used. Google only allows keeping its results for 30 days, so the app looks them up again after that.</p></details></div>`;
 }
@@ -2306,7 +2312,7 @@ function rSettings(){
   <label class="row small" style="margin-bottom:6px"><input type="checkbox" data-set="leadsAsHelpers" ${s.leadsAsHelpers?"checked":""}> If there are spare leads, let them fill worker spots (their truck stays parked)</label>
   <label class="row small"><input type="checkbox" data-set="extraTruck" ${s.extraTruck?"checked":""}> If a job has a spare lead, let them bring their own truck as an extra truck when they'd drive to the job alone anyway, or when it saves the crew at least ${EXTRA_TRUCK_MIN} min of driving</label></div>`
   +rTempSettings()
-  +`<h3 class="secHd">Connections</h3>`+rRouteSettings()+rGoogleSettings()+rAISettings()+rJobTextSettings()
+  +`<h3 class="secHd">Connections</h3><p class="small muted" id="mapCredit" style="margin:-4px 4px 10px">${MAP_CREDIT()}</p>`+rRouteSettings()+rGoogleSettings()+rAISettings()+rJobTextSettings()
   +`<h3 class="secHd">Your data</h3>`+rBackupCard()
   +rHelpCard()
   +rDeleteCard();
