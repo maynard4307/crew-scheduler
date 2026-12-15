@@ -2,6 +2,17 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.14-a — Dec 14, 2026
+
+**New**
+- Google Maps costs much less: drive times between everyone (each worker to each job, leads and workers) now come from the free OpenRouteService, and Google is used only for each truck's route from the lead's home to the job. A day's crews now take a handful of Google requests instead of over a thousand.
+- Settings → Google Maps shows how many Google requests this phone or computer made this month (drive times, truck routes, address lookups), so you can match it against your Google bill.
+
+**Fixed**
+- Drive times already saved are no longer looked up and paid for again when one new job or worker is added.
+- A drive time saved one way (lead to worker) is used for the other way too, instead of paying for both.
+- With a Google key and no OpenRouteService key, Google is asked only for the pairs still missing, leads only for workers within 30 miles, and never for meet spots (which change on every rebuild).
+
 ## 2026.12.10-c — Dec 10, 2026
 
 **Fixed**
