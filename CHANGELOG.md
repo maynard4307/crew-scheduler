@@ -2,6 +2,12 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.16-a — Dec 16, 2026
+
+**Fixed**
+- Google can no longer run up drive-time charges on a phone or computer that doesn't have the free OpenRouteService key. Before, Google was asked for every worker-to-job drive time there, and Google charges for each one. Now, without that key, Google does no drive times at all: they are estimates (marked ≈) and Today says to add the free key. Google is still used for an address the free lookups can't find.
+- New monthly limit for Google on each phone or computer (Settings → Google Maps, 300 requests unless you change it). When it's reached, Google stops on that device until the 1st, and Today and Settings say so. Raise the limit to start it again.
+
 ## 2026.12.15-c — Dec 15, 2026
 
 **Fixed**

@@ -166,9 +166,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.12.15-c";
+const APP_VERSION="2026.12.16-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.12.16-a",date:"Dec 16, 2026",fixed:["Google can no longer run up drive-time charges on a phone or computer that doesn't have the free OpenRouteService key. Before, Google was asked for every worker-to-job drive time there, and Google charges for each one. Now, without that key, Google does no drive times at all: they are estimates (marked ≈) and Today says to add the free key. Google is still used for an address the free lookups can't find.","New monthly limit for Google on each phone or computer (Settings → Google Maps, 300 requests unless you change it). When it's reached, Google stops on that device until the 1st, and Today and Settings say so. Raise the limit to start it again."]},
  {v:"2026.12.15-c",date:"Dec 15, 2026",fixed:["The company logo is gone from the top of the app and from the home-screen icon. Crew Scheduler now has its own plain calendar icon, so it looks the same for any company."]},
  {v:"2026.12.15-b",date:"Dec 15, 2026",fixed:["The Google Maps option “Include traffic at the morning drive time” is gone. Google charged about twice as much for each drive time with traffic, so truck drive times are now always asked without it. Phones and computers that had it on are switched off on their own, and their traffic drive times are looked up again the normal way."]},
  {v:"2026.12.15-a",date:"Dec 15, 2026",fixed:["The map's road lines and meet spots now come only from OpenRouteService. Google's rules don't allow its routes on a map that isn't Google's, so Google now gives each truck's drive time and miles and nothing else. Without an OpenRouteService key the map shows straight lines.", "The map now credits where its data comes from (OpenStreetMap, openrouteservice, the US Census Bureau and Photon, and Google when it's set up), under the crew map and in Settings → Connections.", "When Google is doing all the drive times on this phone or computer (no OpenRouteService key), Today now says so, because that costs much more. The Google setup steps now also say to set limits in Google's Quotas page, since a Google budget only sends an email.", "The Google request count in Settings now starts each month at local midnight instead of a few hours early.", "The example names, phone numbers and addresses in the app's help text are now made up."]},
@@ -1176,7 +1177,7 @@ const jTrucks=j=>Math.max(1,j.trucks|0||1), jPer=j=>Math.max(1,j.crew|0||1);
    Without a key (or offline) times are estimated: straight line × road factor at the average speed setting. */
 function routeCfg(){try{return JSON.parse(localStorage.getItem("crew_route"))||{}}catch(e){return {}}}
 function routeSetCfg(c){try{localStorage.setItem("crew_route",JSON.stringify(c))}catch(e){}}
-const routeReady=()=>!!routeCfg().key||gRoutesOn();   // OpenRouteService, or Google drive times (below)
+const routeReady=()=>!!routeCfg().key;   // road times need OpenRouteService (Google only adds truck minutes on top, Dec 16)
 const pk=p=>(+p.lat).toFixed(4)+","+(+p.lng).toFixed(4);
 const RC=(()=>{try{return JSON.parse(localStorage.getItem("crew_rc"))||{}}catch(e){return {}}})();   // "a>b" → [minutes, miles]
 const RG=(()=>{try{return JSON.parse(localStorage.getItem("crew_rg"))||{}}catch(e){return {}}})();   // "a>b" → {pts,min,mi}
@@ -1263,8 +1264,16 @@ function routeErrText(e){
 function gCfg(){const c=lsGet("crew_google");return c&&typeof c==="object"?c:{}}
 function gSetCfg(c){lsSet("crew_google",c)}
 const gReady=()=>!!gCfg().key;
-const gGeoOn=()=>gReady()&&gCfg().geo!==false&&!gDown;
-const gRoutesOn=()=>gReady()&&gCfg().routes!==false&&!gDown;
+/* Monthly cap (Justin, Dec 16, 2026, after $80 of Google in 16 days): once this device has made this many Google requests
+   this month, it stops asking Google until the 1st. Blank in Settings = G_CAP_DEFAULT. */
+const G_CAP_DEFAULT=300;
+const gCap=()=>{const v=Math.floor(+gCfg().cap);return v>0?v:G_CAP_DEFAULT};
+const gTotal=()=>{const u=gUsage();return (u.matrix||0)+(u.routes||0)+(u.geo||0)};
+const gCapped=()=>gReady()&&gTotal()>=gCap();
+const gGeoOn=()=>gReady()&&gCfg().geo!==false&&!gDown&&!gCapped();
+/* Google drive times only with an OpenRouteService key (Justin, Dec 16, 2026): without it, Google would be asked for every
+   worker-to-job pair (billed one by one), so the app uses estimates instead and asks for the free key. */
+const gRoutesOn=()=>gReady()&&gCfg().routes!==false&&!gDown&&!!routeCfg().key&&!gCapped();
 const gKind=()=>"g";   // Google times are always without traffic ("gt" = with traffic, before 2026.12.15-b)
 const G_KEEP_DAYS=30,dayNum=()=>Math.floor(Date.now()/864e5);
 let gDown=false,gLastErr="",gLoad=null,gMapErr="",gAuthP=null,gAuthRj=null;
@@ -1350,21 +1359,6 @@ const gMonth=()=>dayKey(new Date()).slice(0,7);   // this month on this device's
 function gUse(kind,n){try{const m=gMonth();let u=lsGet("crew_gusage");if(!u||u.m!==m)u={m,matrix:0,routes:0,geo:0};
   u[kind]=(u[kind]||0)+n;lsSet("crew_gusage",u)}catch(e){}}
 function gUsage(){const u=lsGet("crew_gusage"),m=gMonth();return u&&u.m===m?u:{m,matrix:0,routes:0,geo:0}}
-async function gMatrix(origins,dests){
-  origins=uniqPts(origins);dests=uniqPts(dests);if(!origins.length||!dests.length)return 0;
-  const kind=gKind();let n=0;
-  for(let i=0;i<origins.length;i+=25)for(let k=0;k<dests.length;k+=25){        // 25 × 25 = Google's 625 per request
-    const os=origins.slice(i,i+25),ds=dests.slice(k,k+25);
-    const body={origins:os.map(p=>({waypoint:gWp(p)})),destinations:ds.map(p=>({waypoint:gWp(p)})),travelMode:"DRIVE",routingPreference:gPref()};
-    const j=await gPost("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix",body,"originIndex,destinationIndex,duration,distanceMeters,condition");
-    gUse("matrix",os.length*ds.length);logEvent("google-matrix",os.length+" × "+ds.length);
-    const got=new Set();
-    for(const e of Array.isArray(j)?j:[]){const o=os[e.originIndex||0],d=ds[e.destinationIndex||0];if(!o||!d||pk(o)===pk(d))continue;
-      if(e.condition==="ROUTE_EXISTS"&&e.duration!=null){const key=pk(o)+">"+pk(d);RC[key]=[parseFloat(e.duration)/60,(e.distanceMeters||0)/1609.344,kind,dayNum()];got.add(key);n++}}
-    os.forEach(o=>ds.forEach(d=>{const key=pk(o)+">"+pk(d);if(pk(o)!==pk(d)&&!got.has(key))routeMiss.add(key)}));
-  }
-  rcSave();return n;
-}
 /* Google's terms (Routes API, 20.2) don't allow its routes on a non-Google map, so Google gives only each truck's
    minutes and miles. The route line on the crew map and the meet points along it come from OpenRouteService. */
 const gTimed=k=>{const v=RC[k];return !!v&&(v[2]==="g"||v[2]==="gt")};
@@ -1377,24 +1371,14 @@ async function gRoute(a,b){
   const t={min:parseFloat(r.duration||"0")/60,mi:(r.distanceMeters||0)/1609.344};RC[k]=[t.min,t.mi,gKind(),dayNum()];rcSave();
   return t;
 }
-/* Road times between many places (everyone → every job, leads ↔ workers, meet spots) come from OpenRouteService,
-   which is free. Google bills each pair, so it does them only when there's no OpenRouteService key, and then only the
-   pairs still missing (gPairs). Google times each truck's route (roadRoute). (Justin chose this Dec 14, 2026.) */
-const gMatrixOnly=()=>gRoutesOn()&&!routeCfg().key;
+/* Road times between many places (everyone → every job, leads ↔ workers, meet spots) come only from OpenRouteService,
+   which is free. Google bills each pair, so it is never asked for them (Dec 14: only without an ORS key; Dec 16: never).
+   Google times each truck's route (roadRoute), and only when the ORS key is set. */
 async function roadMatrix(o,d){
   if(routeCfg().key)return orsMatrix(o,d);
-  if(gRoutesOn()){try{return await gMatrix(o,d)}catch(e){gFail(e);throw e}}
   throw new Error("nokey");
 }
-/* Google, pair by pair: one request per origin with only the destinations it still lacks (25 at most per request). */
-async function gPairs(pairs){
-  const byO=new Map();let n=0;
-  for(const [a,b] of pairs){const k=pk(a);if(!byO.has(k))byO.set(k,{o:a,ds:new Map()});byO.get(k).ds.set(pk(b),b)}
-  for(const {o,ds} of byO.values())n+=await roadMatrix([o],[...ds.values()]);
-  return n;
-}
 const haveTime=(a,b)=>pk(a)===pk(b)||!!RC[pk(a)+">"+pk(b)]||!!RC[pk(b)+">"+pk(a)]||routeMiss.has(pk(a)+">"+pk(b));
-const G_NEAR_MI=30;   // Google only: a lead and a worker farther apart than this (straight line) never share a truck closely enough to need a real time
 /* A truck's route, lead's home → job: the line (map, meet points) from OpenRouteService; the minutes and miles from
    Google when it's on (else from that same OpenRouteService route). Each is asked once. */
 const needLine=k=>!!routeCfg().key&&!RG[k]&&!routeMiss.has("o:"+k);
@@ -1402,7 +1386,7 @@ const needGTime=k=>gRoutesOn()&&!gTimed(k)&&!routeMiss.has("g:"+k);
 async function roadRoute(a,b){
   const k=pk(a)+">"+pk(b);let got=null,err=null;
   if(needLine(k)){try{got=await orsRoute(a,b)}catch(e){err=e}}
-  if(needGTime(k)){try{got=await gRoute(a,b)||got}catch(e){gFail(e);if(!routeCfg().key)throw e}}
+  if(needGTime(k)){try{got=await gRoute(a,b)||got}catch(e){gFail(e)}}
   if(err&&!got)throw err;
   return got;
 }
@@ -1440,16 +1424,10 @@ async function warmBeforeSolve(){
   const leads=ppl.filter(w=>w.lead);
   const need=(os,ds)=>os.filter(o=>ds.some(d=>!haveTime(o,d)));
   try{
-    if(gMatrixOnly()){   // Google bills each pair: only pairs not known either way, one direction, leads only to workers nearby
-      const pairs=[];
-      for(const w of ppl)for(const j of jobs)if(!haveTime(w,j))pairs.push([w,j]);
-      for(const L of leads)for(const w of ppl)if(!haveTime(L,w)&&hav(L,w)<=G_NEAR_MI)pairs.push([L,w]);
-      if(pairs.length)await gPairs(pairs);
-    }else{               // OpenRouteService is free: big requests are fine
-      const a=need(ppl,jobs);if(a.length)await roadMatrix(a,jobs);
-      const b=need(leads,ppl);if(b.length)await roadMatrix(b,ppl);
-      const c=need(ppl,leads);if(c.length)await roadMatrix(c,leads);
-    }
+    // OpenRouteService is free: big requests are fine (Google is never asked for these)
+    const a=need(ppl,jobs);if(a.length)await roadMatrix(a,jobs);
+    const b=need(leads,ppl);if(b.length)await roadMatrix(b,ppl);
+    const c=need(ppl,leads);if(c.length)await roadMatrix(c,leads);
     routeLastErr="";
   }catch(e){routeLastErr=routeErrText(e);routePauseUntil=Date.now()+(e.message==="limit"?6*36e5:60000)}
 }
@@ -1463,7 +1441,7 @@ function planPairs(){
       const pl=planTruck(j,t);if(!pl)continue;
       let prev=t.lead;for(const st of pl.stops){pairs.push([prev,st.at]);prev=st.at}pairs.push([prev,j]);
       for(const w of t.crew){const g=legFor(j,w,t);if(!g)continue;
-        if(g.kind==="meet"&&!gMatrixOnly())pairs.push([w,g.point]);if(g.kind==="atjob")pairs.push([w,j]);if(g.kind==="atlead")pairs.push([w,t.lead]);}
+        if(g.kind==="meet")pairs.push([w,g.point]);if(g.kind==="atjob")pairs.push([w,j]);if(g.kind==="atlead")pairs.push([w,t.lead]);}
     }}
   return {pairs:pairs.filter(([a,b])=>hasLoc(a)&&hasLoc(b)&&!haveTime(a,b)),geo};
 }
@@ -1483,9 +1461,8 @@ async function warmPlans(){
         // group by origin so each request is small
         const byO=new Map();pairs.forEach(([a,b])=>{const k=pk(a);if(!byO.has(k))byO.set(k,{o:a,ds:[]});byO.get(k).ds.push(b)});
         const allD=uniqPts(pairs.map(p=>p[1]));const allO=uniqPts(pairs.map(p=>p[0]));
-        // Google charges per pair, so ask it only for the pairs needed; OpenRouteService takes one big request
-        if(!gMatrixOnly()&&allO.length*allD.length<=3500)got+=await roadMatrix(allO,allD);
-        else if(gMatrixOnly())got+=await gPairs(pairs);
+        // OpenRouteService takes one big request
+        if(allO.length*allD.length<=3500)got+=await roadMatrix(allO,allD);
         else for(const {o,ds} of byO.values())got+=await roadMatrix([o],ds);
       }
     }
@@ -2144,7 +2121,8 @@ function rResults(){
   if(sk.length)h+=`<div class="bad"><b>⚠ ${sk.length} job${sk.length>1?"s are":" is"} NOT on this schedule:</b> ${sk.map(x=>`${esc(x.j.name)} (${esc(x.why)})`).join("; ")}. ${sk.some(x=>!hasLoc(x.j))?`Fix the location in step 1, then tap Rebuild.`:`Tap Rebuild to give ${sk.length>1?"them":"it"} a crew.`}</div>`;
   if(!prob&&!sk.length)h+=`<div class="good">Every truck has a lead and a full crew, with no conflicts.</div>`;
   h+=tempBanner(free.length);
-  if(gMatrixOnly())h+=`<div class="warn" id="gOnlyWarn">💲 Google is doing all the drive times on this device, and Google charges for every pair. Add the free OpenRouteService key in <a href="#" data-act="goRoute">Settings → Road drive times</a> so Google only times each truck's route.</div>`;
+  if(gReady()&&!routeCfg().key)h+=`<div class="warn" id="gNoOrsWarn">Drive times are estimates on this device: Google isn't used for drive times without the free OpenRouteService key, so it can't run up charges. Add the key in <a href="#" data-act="goRoute">Settings → Road drive times</a> for real road times.</div>`;
+  if(gCapped())h+=`<div class="warn" id="gCapWarn">💲 Google is paused on this device until the 1st: it reached this month's limit of ${gCap()} Google requests. <a href="#" data-act="goGoogle">Open Google Maps settings</a></div>`;
   if(routeLastErr)h+=`<div class="warn">${esc(routeLastErr)}${onClaudePage()?"":` <a href="#" data-act="goRoute">Open Road drive times</a>`}</div>`;
   if(gLastErr&&gLastErr!==routeLastErr)h+=`<div class="warn">${esc(gLastErr)} <a href="#" data-act="goGoogle">Open Google Maps settings</a></div>`;
   else if(warmBusy)h+=`<div class="small muted" style="margin-top:6px">Getting road drive times…</div>`;
@@ -2261,13 +2239,15 @@ function rGoogleSettings(){
   const c=gCfg(),n=gCount(),web=location.protocol!=="file:";
   const box=(f,on,label)=>`<label class="row small" style="margin-top:6px"><input type="checkbox" id="g_${f}" data-gset="${f}" ${on?"checked":""}> ${label}</label>`;
   return `<div class="card" id="googleCard"><h2>🗺 Google Maps <span class="muted small">(optional, paid)</span></h2>
-  <p class="small muted">Use Google for addresses the free lookups can't match, and for each truck's drive time from the lead's home to the job (no live traffic). Drive times between everyone else come from the free OpenRouteService above, because Google charges for every pair. Without a Google key the app uses the free services above. The key is saved only on this device and never goes into a backup. Only addresses (for lookups) and map coordinates (for drive times) are sent — never names or phone numbers.</p>
-  ${c.key?`<div class="good">Google key saved on this device (…${esc(c.key.slice(-4))})${n?` · ${n} Google drive time${n===1?"":"s"} remembered (kept 30 days)`:""}</div>${(()=>{const u=gUsage();return `<div class="small muted" id="gUsage" style="margin-top:6px">Google requests from this device this month: <b>${u.routes}</b> truck route${u.routes===1?"":"s"}, <b>${u.matrix}</b> drive time pair${u.matrix===1?"":"s"}, <b>${u.geo}</b> address lookup${u.geo===1?"":"s"}. Your Google bill counts every device together.</div>`})()}`:`<div class="muted small">No Google key — using the free services.</div>`}
+  <p class="small muted">Use Google for addresses the free lookups can't match, and for each truck's drive time from the lead's home to the job (no live traffic). Drive times between everyone else come from the free OpenRouteService above, because Google charges for every pair. <b>Without the OpenRouteService key, Google does no drive times at all</b> (times are estimates), so it can't run up charges. Without a Google key the app uses the free services above. The key is saved only on this device and never goes into a backup. Only addresses (for lookups) and map coordinates (for drive times) are sent — never names or phone numbers.</p>
+  ${c.key?`<div class="good">Google key saved on this device (…${esc(c.key.slice(-4))})${n?` · ${n} Google drive time${n===1?"":"s"} remembered (kept 30 days)`:""}</div>${(()=>{const u=gUsage();return `<div class="small muted" id="gUsage" style="margin-top:6px">Google requests from this device this month: <b>${u.routes}</b> truck route${u.routes===1?"":"s"}, <b>${u.matrix}</b> drive time pair${u.matrix===1?"":"s"}, <b>${u.geo}</b> address lookup${u.geo===1?"":"s"}: <b>${gTotal()}</b> of this device's limit of ${gCap()}. Your Google bill counts every device together.</div>${gCapped()?`<div class="bad" id="gCapNote">This device reached its Google limit for this month, so Google is paused here until the 1st (the free services are used). Raise the limit below to start again.</div>`:""}`})()}`:`<div class="muted small">No Google key — using the free services.</div>`}
   ${gLastErr?`<div class="bad">${esc(gLastErr)}</div>`:""}
   ${!web&&c.key?`<div class="warn">This is the downloaded copy. A key locked to the website won't work here, so this copy may use the free services instead.</div>`:""}
   <label class="f">Google Maps key</label><input type="text" id="gKey" placeholder="${c.key?"Paste a new key to replace it":"Paste your key (starts with AIza…)"}" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc">
   ${box("geo",c.geo!==false,"Use Google for addresses the free lookups can't match")}
-  ${box("routes",c.routes!==false,"Use Google for each truck's route"+(routeCfg().key?" (everything else stays on the free OpenRouteService)":" (no OpenRouteService key, so Google also does the other drive times: paid per pair)"))}
+  ${box("routes",c.routes!==false,"Use Google for each truck's route"+(routeCfg().key?" (everything else stays on the free OpenRouteService)":" (only once the free OpenRouteService key is saved; until then Google does no drive times)"))}
+  <label class="f">Monthly limit on this device <span class="muted">(Google requests; blank = ${G_CAP_DEFAULT})</span></label><input type="number" id="g_cap" min="1" max="100000" value="${c.cap?esc(c.cap):""}" placeholder="${G_CAP_DEFAULT}" style="width:110px">
+  <div class="small muted" style="margin-top:3px">When this device reaches it, Google stops here until the 1st of next month. Other devices have their own limit; Google Cloud's quotas (below) limit them all together.</div>
   <div class="row" style="margin-top:10px"><button class="b p" data-act="gSave">Save</button><button class="b" data-act="gTest" ${c.key?"":"disabled"}>Test</button>${c.key?`<button class="b" data-act="gRemove" style="color:var(--bad)">Remove key</button>`:""}</div>
   <details class="hsec" id="gHow"><summary>How to get a Google key (about 10 minutes)</summary><ol class="small" style="padding-left:20px">
   <li>Go to <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a>, sign in, and create a project called “Crew Scheduler”.</li>
@@ -2277,7 +2257,7 @@ function rGoogleSettings(){
   <li>Edit the key. Under <b>Application restrictions</b> pick <b>Websites</b> and add <code>https://maynard4307.github.io/*</code>. Under <b>API restrictions</b> pick those three APIs. Save.</li>
   <li><b>Limits (don't skip):</b> in <b>Google Maps Platform → Quotas</b>, pick each API and lower its limits. Where a per-day limit is listed, set one: about 200 truck routes and 100 address lookups a day is plenty here. When a limit is reached, the app says so and uses the free services.</li>
   <li>Copy the key, paste it above, tap <b>Save</b>, then <b>Test</b>.</li></ol>
-  <p class="small muted">Cost: each Google service has a free amount every month (about 10,000 address lookups and 10,000 drive times). With OpenRouteService set up, Google is asked for about one route per truck, so a normal month should stay inside that. Without it, every worker-to-job pair is a paid drive time. Check <b>Billing → Reports</b> in Google Cloud (group by SKU) to see what was used. Google only allows keeping its results for 30 days, so the app looks them up again after that.</p></details></div>`;
+  <p class="small muted">Cost: each Google service has a free amount every month (about 10,000 address lookups and 10,000 drive times). With OpenRouteService set up, Google is asked for about one route per truck, so a normal month should stay inside that. Without it, Google does no drive times. Check <b>Billing → Reports</b> in Google Cloud (group by SKU) to see what was used. Google only allows keeping its results for 30 days, so the app looks them up again after that.</p></details></div>`;
 }
 function rPairs(){
   const ws=[...roster.workers].sort((a,b)=>a.name.localeCompare(b.name));
@@ -3600,6 +3580,7 @@ document.addEventListener("click",async e=>{
     case "gSave":{const k=$("#gKey").value.trim(),c=gCfg();if(!k&&!c.key){toast("Paste the key first");return}
       if(k&&!/^[\w-]{20,}$/.test(k)){toast("That doesn't look like a Google key (they start with AIza…)");return}
       const reload=k&&c.key&&k!==c.key&&!!(window.google&&window.google.maps);if(k)c.key=k;c.geo=c.geo!==false;c.routes=c.routes!==false;delete c.traffic;
+      {const cv=$("#g_cap")?String($("#g_cap").value).trim():"";const cn=Math.floor(+cv);if(cv&&cn>0)c.cap=cn;else delete c.cap}
       gSetCfg(c);gDown=false;gLastErr="";routePauseUntil=0;routeLastErr="";
       if(gRoutesOn())gPurge(gKind());   // drive times from now on come from Google
       logEvent("google-setup","saved key / options");render();toast(reload?"New key saved — close and reopen the app so address lookups use it":"Google Maps turned on — rebuild crews to use Google truck routes");break;}
@@ -3748,6 +3729,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",e=>{
   const el=e.target;
   if(el.id==="schedDate"){if(isDayKey(el.value))setScheduleDay(el.value);return}
+  if(el.id==="g_cap"){const c=gCfg(),cn=Math.floor(+String(el.value).trim());if(cn>0)c.cap=cn;else delete c.cap;gSetCfg(c);render();return}
   if(el.dataset.gset){const c=gCfg(),f=el.dataset.gset;c[f]=el.checked;gSetCfg(c);gDown=false;gLastErr="";
     if(f==="routes"&&gReady())gPurge(gRoutesOn()?gKind():"ors");   // look drive times up again the new way
     render();return}
