@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elf tracker</title>
+<meta name="claude:search" content="A live Elf on the Shelf tracker that follows an elf flying overnight from Fort Mill, South Carolina to Coats, North Carolina. A snowy night map shows the elf moving town by town, with miles flown, Christmas magic level, arrival time and a log of stops. Kids can name the elf, watch live, or replay the whole trip. Similar to a Santa tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d1d3b;--deep:#081430;--ink:#f4f7ff;--soft:#b9c6e4;--red:#e8333c;--gold:#ffd36b;--pine:#2f9e5b;--card:#142a52}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Mountains of Christmas",cursive;line-height:1.05;margin:0}
+button,input{font:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--deep);padding:18px 0 10px}
+header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}
+h1{font-size:clamp(34px,6vw,52px);color:var(--ink)}
+h1 span{color:var(--gold)}
+.sub{color:var(--soft);margin:2px 0 0}
+.name{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+.name input{background:var(--card);border:2px solid #2c4a80;color:var(--ink);border-radius:12px;padding:10px 12px;font-size:16px;min-height:44px;width:200px}
+</style>
+<header>
+  <div class="wrap">
+    <div>
+      <h1><span id="elfName1">Elfie</span>'s big flight</h1>
+      <p class="sub">Fort Mill, SC → Coats, NC · about 165 miles of North Pole magic</p>
+    </div>
+    <label class="name">Elf's name
+      <input id="nameIn" maxlength="24" placeholder="Elfie" autocomplete="off">
+    </label>
+  </div>
+</header>
+
+<style>
+.mapband{background:linear-gradient(#081430,#0d1d3b);padding:6px 0 0}
+.map{width:100%;height:auto;display:block}
+.town text{font:700 15px Nunito,sans-serif;fill:#dfe7fb}
+.town circle{fill:#0d1d3b;stroke:#dfe7fb;stroke-width:2.5}
+.town.done circle{fill:var(--gold);stroke:var(--gold)}
+@keyframes bob{50%{transform:translateY(-5px)}}
+#elfBob{animation:bob 1.4s ease-in-out infinite}
+@keyframes tw{50%{opacity:.25}}
+.star{animation:tw 3s ease-in-out infinite}
+@keyframes fall{to{transform:translateY(430px)}}
+.flake{animation:fall linear infinite}
+</style>
+<section class="mapband">
+  <div class="wrap">
+    <svg class="map" id="map" viewBox="0 0 1000 400" role="img" aria-label="Map of the elf's route from Fort Mill, South Carolina to Coats, North Carolina">
+      <g id="sky"></g>
+      <!-- state line -->
+      <path d="M0 300 C120 296 160 330 260 345 S420 380 520 400" stroke="#5a75a8" stroke-width="2" stroke-dasharray="3 7" fill="none"/>
+      <text x="150" y="292" fill="#7f97c6" font-size="14" font-weight="700" font-family="Nunito">North Carolina</text>
+      <text x="96" y="378" fill="#7f97c6" font-size="14" font-weight="700" font-family="Nunito">South Carolina</text>
+      <!-- lake tillery -->
+      <ellipse cx="385" cy="185" rx="10" ry="30" fill="#1f4c86" transform="rotate(12 385 185)"/>
+      <text x="398" y="225" fill="#7fa6dc" font-size="12" font-family="Nunito">Lake Tillery</text>
+      <!-- cape fear river -->
+      <path d="M760 40 C800 90 840 110 870 150 S900 240 960 300 S990 360 1000 380" stroke="#1f4c86" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <text x="905" y="268" fill="#7fa6dc" font-size="12" font-family="Nunito">Cape Fear River</text>
+      <!-- uwharrie forest -->
+      <g id="trees"></g>
+      <text x="420" y="118" fill="#6fcf97" font-size="12" font-family="Nunito">Uwharrie Forest</text>
+      <!-- route -->
+      <polyline id="routeAll" fill="none" stroke="#3b5a92" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 10"/>
+      <polyline id="routeDone" fill="none" stroke="var(--gold)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <g id="towns"></g>
+      <g id="trail"></g>
+      <g id="elf">
+        <g id="elfBob">
+          <circle r="26" fill="#ffd36b" opacity=".18"/>
+          <path d="M-12 -8 L2 -38 L12 -8 Z" fill="#e8333c"/>
+          <circle cx="2" cy="-39" r="4.5" fill="#fff"/>
+          <rect x="-14" y="-10" width="28" height="6" rx="3" fill="#fff"/>
+          <circle cx="0" cy="4" r="11" fill="#f7c8a2"/>
+          <circle cx="-4" cy="2" r="1.6" fill="#1b1b1b"/><circle cx="4" cy="2" r="1.6" fill="#1b1b1b"/>
+          <path d="M-4 8 Q0 11 4 8" stroke="#a33" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+          <path d="M-10 14 L0 20 L10 14 L8 30 L-8 30 Z" fill="#e8333c"/>
+          <path d="M-10 14 L-5 19 L0 15 L5 19 L10 14 L0 12 Z" fill="#fff"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<style>
+.status{background:var(--red);color:#fff}
+.status .wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr);gap:18px;padding-top:18px;padding-bottom:18px;align-items:center}
+.now small{display:block;font-weight:700;opacity:.85}
+.now h2{font-size:clamp(30px,5vw,46px)}
+.now p{margin:4px 0 0;font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stat{background:rgba(0,0,0,.18);border-radius:14px;padding:10px 12px}
+.stat b{display:block;font-size:clamp(22px,3.4vw,30px);font-weight:900;line-height:1.1}
+.stat span{font-size:13px;opacity:.9}
+.bar{height:8px;background:rgba(255,255,255,.25);border-radius:9px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold);width:0}
+@media(max-width:760px){.status .wrap{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="status" aria-live="polite">
+  <div class="wrap">
+    <div class="now">
+      <small id="mode">Live tracking</small>
+      <h2 id="where">Getting ready…</h2>
+      <p id="doing"></p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="sMiles">0</b><span>miles flown</span></div>
+      <div class="stat"><b id="sLeft">164</b><span>miles to Coats</span></div>
+      <div class="stat"><b id="sEta">6:30 AM</b><span id="sEtaL">home by</span></div>
+      <div class="stat"><b id="sMagic">100%</b><span>Christmas magic</span><div class="bar"><i id="magicBar"></i></div></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.ctrl{padding:18px 0;background:var(--bg)}
+.ctrl .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--gold);color:#2a1a00;font-weight:900;cursor:pointer}
+.btn.alt{background:var(--card);color:var(--ink);border:2px solid #2c4a80}
+.scrub{flex:1 1 260px;display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--soft)}
+.scrub input{width:100%;accent-color:var(--gold);min-height:32px}
+</style>
+<section class="ctrl">
+  <div class="wrap">
+    <button class="btn" id="playBtn">▶ Watch the whole trip</button>
+    <button class="btn alt" id="liveBtn">Back to live</button>
+    <label class="scrub">Trip time: <span id="scrubLbl">9:00 PM</span>
+      <input type="range" id="scrub" min="0" max="570" step="1" value="0">
+    </label>
+  </div>
+</section>
+
+<style>
+.log{background:var(--deep);padding:24px 0 36px}
+.log h2{font-size:clamp(30px,4.5vw,40px);color:var(--gold);margin-bottom:10px}
+.log ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.log li{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;background:var(--card);border-radius:14px;padding:12px 14px;opacity:.38}
+.log li.on{opacity:1}
+.log li.cur{outline:2px solid var(--gold)}
+.log time{font-weight:900;color:var(--gold)}
+.log strong{display:block}
+.log .soon{font-size:13px;color:var(--soft)}
+.note{font-size:13px;color:var(--soft);margin-top:16px}
+</style>
+<section class="log">
+  <div class="wrap">
+    <h2>Flight log</h2>
+    <ol id="logList"></ol>
+    <p class="note">Elves fly only while the family sleeps. Tonight's flight leaves Fort Mill at 9:00 PM and lands in Coats before 6:30 AM (Eastern), just in time to find a new hiding spot. Elf facts on this page are North Pole estimates for fun.</p>
+  </div>
+</section>
+
+<script>
+{
+const DEPART = new Date(2026, 11, 18, 21, 0, 0);
+const TRIP = 570;
+const towns = [
+  {n:"Fort Mill", x:41, y:324, m:0, dx:-4, dy:24},
+  {n:"Charlotte", x:81, y:218, m:20, dx:-30, dy:-14},
+  {n:"Mint Hill", x:215, y:218, m:35, dx:-26, dy:28},
+  {n:"Albemarle", x:333, y:159, m:60, dx:-40, dy:-14},
+  {n:"Troy", x:453, y:155, m:82, dx:-30, dy:26},
+  {n:"Biscoe", x:498, y:154, m:89, dx:-4, dy:-14},
+  {n:"Carthage", x:640, y:161, m:112, dx:-30, dy:28},
+  {n:"Sanford", x:733, y:96, m:130, dx:-30, dy:-14},
+  {n:"Lillington", x:876, y:135, m:154, dx:-80, dy:-12},
+  {n:"Coats", x:933, y:131, m:164, dx:-14, dy:-16}
+];
+// [minute, mile, town index if stopped, headline, detail]
+const keys = [
+  [0,0,0,"Lift-off from Fort Mill!","Waited until everyone said goodnight, then zoomed out the window."],
+  [30,20,1,"Over Charlotte","Circled the skyline and counted the brightest Christmas lights in the Queen City."],
+  [50,20,1,"Leaving Charlotte","Heading east into the quiet countryside."],
+  [80,35,2,"Passing Mint Hill","Waved to a reindeer-shaped yard decoration. It did not wave back."],
+  [110,60,3,"Cocoa stop in Albemarle","Warming up with marshmallow cocoa near Lake Tillery."],
+  [150,60,3,"Back in the air","Full of cocoa and flying faster than ever."],
+  [185,82,4,"Uwharrie Forest near Troy","Checking in with the owls, who report to Santa about the woods."],
+  [215,82,4,"Leaving Troy","The owls said hoo-ray and sent a hoot to Santa."],
+  [230,89,5,"Zipping over Biscoe","Tiny sleeping town, everybody tucked in tight."],
+  [270,112,6,"Magic recharge in Carthage","Magic was running low, so the elf sat in the moonlight to fill back up."],
+  [320,112,6,"Fully charged!","Christmas magic back to 100%. Onward!"],
+  [350,130,7,"Brick City nap in Sanford","Sanford makes lots of bricks. A cozy stack made a perfect pillow for a quick nap."],
+  [400,130,7,"Awake and flying","Stretched, yawned, and checked the Nice List one more time."],
+  [460,154,8,"Crossing the Cape Fear River","Gliding over the water by Lillington, almost there!"],
+  [500,154,8,"Final stretch","Just 10 miles to go."],
+  [550,164,9,"Landed in Coats!","Sneaking inside without a sound."],
+  [570,164,9,"Hidden and ready","Found a brand-new hiding spot. Can you find it in the morning?"]
+];
+
+const $ = id => document.getElementById(id);
+const pts = towns.map(t => [t.x, t.y]);
+const ns = "http://www.w3.org/2000/svg";
+$("routeAll").setAttribute("points", pts.map(p => p.join(",")).join(" "));
+
+// sky: stars + flakes
+let sky = "";
+for (let i = 0; i < 46; i++) {
+  const x = (i * 97) % 1000, y = (i * 53) % 110 + 6;
+  sky += `<circle class="star" cx="${x}" cy="${y}" r="${1 + (i % 3) * .5}" fill="#fff" style="animation-delay:${(i % 7) * .4}s"/>`;
+}
+for (let i = 0; i < 30; i++) {
+  const x = (i * 131) % 1000;
+  sky += `<circle class="flake" cx="${x}" cy="-10" r="${1.5 + (i % 3)}" fill="#fff" opacity=".7" style="animation-duration:${8 + (i % 5) * 2}s;animation-delay:-${(i * 1.7) % 12}s"/>`;
+}
+$("sky").innerHTML = sky;
+
+let trees = "";
+[[420,130],[440,126],[462,132],[480,124],[505,130],[525,124],[545,132],[410,95],[560,104]].forEach(([x,y]) => {
+  trees += `<path d="M${x} ${y-16} L${x+8} ${y} L${x-8} ${y} Z" fill="#2f9e5b"/><path d="M${x} ${y-22} L${x+6} ${y-10} L${x-6} ${y-10} Z" fill="#3fbf72"/>`;
+});
+$("trees").innerHTML = trees;
+
+$("towns").innerHTML = towns.map((t, i) =>
+  `<g class="town" id="tw${i}"><circle cx="${t.x}" cy="${t.y}" r="${i === 0 || i === 9 ? 8 : 6}"/><text x="${t.x + t.dx}" y="${t.y + t.dy}">${t.n}</text></g>`
+).join("");
+
+// log
+const fmt = d => d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const at = m => new Date(DEPART.getTime() + m * 60000);
+$("logList").innerHTML = keys.map((k, i) =>
+  `<li id="lg${i}"><time>${fmt(at(k[0]))}</time><div><strong>${k[3]}</strong>${k[4]}</div></li>`
+).join("");
+
+// position along route by mile
+function pointAt(mile) {
+  for (let i = 1; i < towns.length; i++) {
+    const a = towns[i - 1], b = towns[i];
+    if (mile <= b.m) {
+      const f = (mile - a.m) / (b.m - a.m || 1);
+      return {x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, seg: i};
+    }
+  }
+  const l = towns[towns.length - 1];
+  return {x: l.x, y: l.y, seg: towns.length - 1};
+}
+function mileAt(min) {
+  if (min <= 0) return 0;
+  for (let i = 1; i < keys.length; i++) {
+    const a = keys[i - 1], b = keys[i];
+    if (min <= b[0]) return a[1] + (b[1] - a[1]) * ((min - a[0]) / (b[0] - a[0]));
+  }
+  return 164;
+}
+function magicAt(min) {
+  // drains while flying, recharges in Carthage
+  if (min < 270) return Math.round(100 - min / 270 * 78);
+  if (min < 320) return Math.round(22 + (min - 270) / 50 * 78);
+  return Math.round(100 - (Math.min(min, 550) - 320) / 230 * 45);
+}
+
+let mode = "live", playMin = 0, last = -1;
+function render(min) {
+  min = Math.max(-1, Math.min(TRIP + 1, min));
+  const c = Math.max(0, Math.min(TRIP, min));
+  const mile = mileAt(c);
+  const p = pointAt(mile);
+  $("elf").setAttribute("transform", `translate(${p.x.toFixed(1)} ${(p.y - 20).toFixed(1)})`);
+  const done = pts.slice(0, p.seg).concat([[p.x, p.y]]);
+  $("routeDone").setAttribute("points", done.map(q => q.map(v => v.toFixed(1)).join(",")).join(" "));
+  towns.forEach((t, i) => $("tw" + i).classList.toggle("done", t.m <= mile + .01));
+
+  let k = 0;
+  keys.forEach((kk, i) => { if (kk[0] <= c) k = i; });
+  keys.forEach((kk, i) => {
+    const li = $("lg" + i);
+    li.classList.toggle("on", min >= 0 && i <= k);
+    li.classList.toggle("cur", min >= 0 && i === k);
+  });
+
+  const name = elfName();
+  if (min < 0) {
+    $("where").textContent = "Waiting in Fort Mill";
+    $("doing").textContent = `${name} leaves at ${fmt(DEPART)} once everyone is asleep.`;
+  } else {
+    $("where").textContent = keys[k][3];
+    $("doing").textContent = keys[k][4];
+  }
+  $("sMiles").textContent = Math.round(mile);
+  $("sLeft").textContent = Math.round(164 - mile);
+  const mg = min < 0 ? 100 : magicAt(c);
+  $("sMagic").textContent = mg + "%";
+  $("magicBar").style.width = mg + "%";
+  if (c >= 550) { $("sEta").textContent = "Landed"; $("sEtaL").textContent = "safe in Coats"; }
+  else { $("sEta").textContent = fmt(at(550)); $("sEtaL").textContent = "lands in Coats"; }
+  $("scrub").value = c;
+  $("scrubLbl").textContent = fmt(at(c));
+
+  if (k !== last && min >= 0) { last = k; }
+}
+
+function liveMin() { return (Date.now() - DEPART.getTime()) / 60000; }
+function tick() {
+  if (mode === "live") {
+    $("mode").textContent = liveMin() > TRIP ? "Trip complete" : liveMin() < 0 ? "Countdown" : "Live tracking";
+    render(liveMin());
+  }
+}
+
+let raf = 0, t0 = 0;
+function play() {
+  mode = "play"; $("mode").textContent = "Replay";
+  playMin = 0; t0 = performance.now();
+  cancelAnimationFrame(raf);
+  const step = now => {
+    playMin = (now - t0) / 45000 * TRIP; // whole trip in 45 seconds
+    render(playMin);
+    if (playMin < TRIP && mode === "play") raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+$("playBtn").addEventListener("click", play);
+$("liveBtn").addEventListener("click", () => { mode = "live"; cancelAnimationFrame(raf); tick(); });
+$("scrub").addEventListener("input", e => {
+  mode = "scrub"; cancelAnimationFrame(raf);
+  $("mode").textContent = "Peeking at the trip";
+  render(+e.target.value);
+});
+
+// name
+function elfName() { return ($("nameIn").value.trim() || "Elfie"); }
+function setName() {
+  $("elfName1").textContent = elfName();
+  try { localStorage.setItem("elfName", $("nameIn").value); } catch (e) {}
+  if (mode === "live") tick(); else render(+$("scrub").value);
+}
+try { $("nameIn").value = localStorage.getItem("elfName") || ""; } catch (e) {}
+$("nameIn").addEventListener("input", setName);
+setName();
+tick();
+setInterval(tick, 5000);
+}
+</script>
+</body>
+</html>
