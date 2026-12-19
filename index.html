@@ -169,7 +169,7 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 const APP_VERSION="2026.12.19-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
- {v:"2026.12.19-a",date:"Dec 19, 2026",fixed:["Road drive times work again. OpenRouteService moved to a new web address in early November and shut the old one, so every key looked like it was being turned down and drive times fell back to estimates (≈). The app now uses the new address. Your saved key still works: nothing to change. Address lookups through OpenRouteService use the new address too."]},
+ {v:"2026.12.19-a",date:"Dec 19, 2026",fixed:["Road drive times work again. OpenRouteService moved to a new web address in early November and shut the old one, so every key looked like it was being turned down and drive times fell back to estimates (≈). The app now uses the new address. Your saved key still works: nothing to change. Address lookups through OpenRouteService use the new address too. A key that is wrong is now called wrong, instead of the message saying the daily limit was reached."]},
  {v:"2026.12.16-a",date:"Dec 16, 2026",fixed:["Google can no longer run up drive-time charges on a phone or computer that doesn't have the free OpenRouteService key. Before, Google was asked for every worker-to-job drive time there, and Google charges for each one. Now, without that key, Google does no drive times at all: they are estimates (marked ≈) and Today says to add the free key. Google is still used for an address the free lookups can't find.","New monthly limit for Google on each phone or computer (Settings → Google Maps, 300 requests unless you change it). When it's reached, Google stops on that device until the 1st, and Today and Settings say so. Raise the limit to start it again."]},
  {v:"2026.12.15-c",date:"Dec 15, 2026",fixed:["The company logo is gone from the top of the app and from the home-screen icon. Crew Scheduler now has its own plain calendar icon, so it looks the same for any company."]},
  {v:"2026.12.15-b",date:"Dec 15, 2026",fixed:["The Google Maps option “Include traffic at the morning drive time” is gone. Google charged about twice as much for each drive time with traffic, so truck drive times are now always asked without it. Phones and computers that had it on are switched off on their own, and their traffic drive times are looked up again the normal way."]},
@@ -1208,8 +1208,8 @@ async function ors(path,body){
   if(!r.ok){
     const m=String((j&&j.error&&(j.error.message||j.error))||("HTTP "+r.status));
     logEvent("route-error",r.status+": "+m);
-    if(r.status===401||(r.status===403&&/key|auth|token/i.test(m)))throw new Error("badkey");
-    if(r.status===403||r.status===429)throw new Error("limit");
+    if(r.status===429||/quota|limit|exceed/i.test(m))throw new Error("limit");
+    if(r.status===401||r.status===403)throw new Error("badkey");   // api.heigit.org answers a wrong key with 403 "Access to this API has been disallowed"
     throw new Error(m);
   }
   return j;

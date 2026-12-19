@@ -440,6 +440,10 @@ END:VCALENDAR`;
   {const urls=[];await pR.route(/heigit\.org|openrouteservice\.org/,r=>{urls.push(r.request().url());r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]],"features":[]}'})});
    await pR.evaluate(async()=>{try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]})}catch(e){}try{await orsGeo("1 Main St, Raeford, NC")}catch(e){}});
    ok(urls.length>=2&&urls.every(u=>u.startsWith('https://api.heigit.org/'))&&urls.some(u=>u.startsWith('https://api.heigit.org/openrouteservice/v2/matrix/driving-car'))&&urls.some(u=>u.startsWith('https://api.heigit.org/pelias/v1/search?')),'OpenRouteService requests go to api.heigit.org (old address shut down Nov 2026)',urls);
+   await pR.unroute(/heigit\.org|openrouteservice\.org/);
+   await pR.route(/heigit\.org/,r=>r.fulfill({status:403,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"error": "Access to this API has been disallowed"}'}));
+   const bk=await pR.evaluate(async()=>{try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]});return "no error"}catch(e){return e.message}});
+   ok(bk==='badkey','a wrong key on api.heigit.org (403 "Access to this API has been disallowed", with CORS headers) is called a wrong key, not the daily limit',bk);
    await pR.unroute(/heigit\.org|openrouteservice\.org/);}
   await pR.route(/heigit\.org|openrouteservice\.org/,r=>r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]]}'}));
   r=await pR.evaluate(()=>{window.claude={use:async()=>null};return orsWhyFailed()});
