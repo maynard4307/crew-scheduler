@@ -166,9 +166,10 @@ details.hsec>summary{font-weight:600;cursor:pointer;padding:4px 0}
 <script>
 "use strict";
 /* ---------- state ---------- */
-const APP_VERSION="2026.12.16-a";
+const APP_VERSION="2026.12.19-a";
 /* Release notes — newest first. Add an entry here with every update. */
 const CHANGELOG=[
+ {v:"2026.12.19-a",date:"Dec 19, 2026",fixed:["Road drive times work again. OpenRouteService moved to a new web address in early November and shut the old one, so every key looked like it was being turned down and drive times fell back to estimates (≈). The app now uses the new address. Your saved key still works: nothing to change. Address lookups through OpenRouteService use the new address too. A key that is wrong is now called wrong, instead of the message saying the daily limit was reached."]},
  {v:"2026.12.16-a",date:"Dec 16, 2026",fixed:["Google can no longer run up drive-time charges on a phone or computer that doesn't have the free OpenRouteService key. Before, Google was asked for every worker-to-job drive time there, and Google charges for each one. Now, without that key, Google does no drive times at all: they are estimates (marked ≈) and Today says to add the free key. Google is still used for an address the free lookups can't find.","New monthly limit for Google on each phone or computer (Settings → Google Maps, 300 requests unless you change it). When it's reached, Google stops on that device until the 1st, and Today and Settings say so. Raise the limit to start it again."]},
  {v:"2026.12.15-c",date:"Dec 15, 2026",fixed:["The company logo is gone from the top of the app and from the home-screen icon. Crew Scheduler now has its own plain calendar icon, so it looks the same for any company."]},
  {v:"2026.12.15-b",date:"Dec 15, 2026",fixed:["The Google Maps option “Include traffic at the morning drive time” is gone. Google charged about twice as much for each drive time with traffic, so truck drive times are now always asked without it. Phones and computers that had it on are switched off on their own, and their traffic drive times are looked up again the normal way."]},
@@ -1042,7 +1043,7 @@ async function nominatim(q){
 }
 async function orsGeo(q){
   const c=routeCfg();if(!c.key)return null;
-  const r=await fetch("https://api.openrouteservice.org/geocode/search?boundary.country=US&size=5&api_key="+encodeURIComponent(c.key)+"&text="+encodeURIComponent(q));
+  const r=await fetch(ORS_HOST+"/pelias/v1/search?boundary.country=US&size=5&api_key="+encodeURIComponent(c.key)+"&text="+encodeURIComponent(q));
   if(!r.ok)return [];const j=await r.json();
   return (j.features||[]).map(f=>{const p=f.properties||{};return {lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],
     label:[p.housenumber&&p.street?p.housenumber+", "+p.street:p.name,p.neighbourhood,p.locality,p.county,p.region,p.postalcode].filter(Boolean).join(", "),
@@ -1175,6 +1176,9 @@ const jTrucks=j=>Math.max(1,j.trucks|0||1), jPer=j=>Math.max(1,j.crew|0||1);
    The routing key is stored only on this device (localStorage "crew_route"). Only map coordinates are sent —
    never names, addresses or phone numbers. Results are cached so each pair of places is looked up once.
    Without a key (or offline) times are estimated: straight line × road factor at the average speed setting. */
+/* api.openrouteservice.org was shut down in early Nov 2026; the same keys work at api.heigit.org/openrouteservice/v2/…
+   (routing) and api.heigit.org/pelias/v1/… (address lookup). Callers still pass "/v2/…" paths. */
+const ORS_HOST="https://api.heigit.org";
 function routeCfg(){try{return JSON.parse(localStorage.getItem("crew_route"))||{}}catch(e){return {}}}
 function routeSetCfg(c){try{localStorage.setItem("crew_route",JSON.stringify(c))}catch(e){}}
 const routeReady=()=>!!routeCfg().key;   // road times need OpenRouteService (Google only adds truck minutes on top, Dec 16)
@@ -1198,14 +1202,14 @@ function travel(a,b){
 async function ors(path,body){
   const c=routeCfg();if(!c.key)throw new Error("nokey");
   let r;
-  try{r=await fetch("https://api.openrouteservice.org"+path,{method:"POST",headers:{"Authorization":c.key,"Content-Type":"application/json","Accept":"application/json, application/geo+json"},body:JSON.stringify(body)})}
+  try{r=await fetch(ORS_HOST+"/openrouteservice"+path,{method:"POST",headers:{"Authorization":c.key,"Content-Type":"application/json","Accept":"application/json, application/geo+json"},body:JSON.stringify(body)})}
   catch(e){throw new Error(await orsWhyFailed())}
   let j=null;try{j=await r.json()}catch(e){}
   if(!r.ok){
     const m=String((j&&j.error&&(j.error.message||j.error))||("HTTP "+r.status));
     logEvent("route-error",r.status+": "+m);
-    if(r.status===401||(r.status===403&&/key|auth|token/i.test(m)))throw new Error("badkey");
-    if(r.status===403||r.status===429)throw new Error("limit");
+    if(r.status===429||/quota|limit|exceed/i.test(m))throw new Error("limit");
+    if(r.status===401||r.status===403)throw new Error("badkey");   // api.heigit.org answers a wrong key with 403 "Access to this API has been disallowed"
     throw new Error(m);
   }
   return j;
@@ -1217,7 +1221,7 @@ const onClaudePage=()=>!!(window.claude&&window.claude.use)||/claude\.ai|claudeu
 async function orsWhyFailed(){
   if(onClaudePage())return "blocked";
   if(navigator.onLine===false)return "offline";
-  try{await fetch("https://api.openrouteservice.org/",{mode:"no-cors",cache:"no-store"});logEvent("route-error","refused (server reached, request turned down)");return "refused"}
+  try{await fetch(ORS_HOST+"/",{mode:"no-cors",cache:"no-store"});logEvent("route-error","refused (server reached, request turned down)");return "refused"}
   catch(e){logEvent("route-error","server not reachable");return "unreachable"}
 }
 const uniqPts=a=>{const m=new Map();a.forEach(p=>{if(hasLoc(p))m.set(pk(p),{lat:+p.lat,lng:+p.lng})});return [...m.values()]};

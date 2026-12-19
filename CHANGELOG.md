@@ -2,6 +2,11 @@
 
 Tap the version number at the top of the app to see this inside Crew Scheduler.
 
+## 2026.12.19-a — Dec 19, 2026
+
+**Fixed**
+- Road drive times work again. OpenRouteService moved to a new web address in early November and shut the old one, so every key looked like it was being turned down and drive times fell back to estimates (≈). The app now uses the new address. Your saved key still works: nothing to change. Address lookups through OpenRouteService use the new address too. A key that is wrong is now called wrong, instead of the message saying the daily limit was reached.
+
 ## 2026.12.16-a — Dec 16, 2026
 
 **Fixed**

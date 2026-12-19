@@ -426,15 +426,26 @@ END:VCALENDAR`;
   // ORS refusals (bad key, limit) arrive without CORS headers, so the browser's fetch fails (simulated by aborting the POST)
   // while the server is reachable (the no-cors probe gets an answer). The app must not call that "can't reach".
   const pR=await open();
-  await pR.route(/openrouteservice\.org/,r=>r.request().method()==='GET'?r.fulfill({status:403,body:'{"error":"Access to this API has been disallowed"}'}):r.abort('failed'));
+  await pR.route(/heigit\.org|openrouteservice\.org/,r=>r.request().method()==='GET'?r.fulfill({status:403,body:'{"error":"Access to this API has been disallowed"}'}):r.abort('failed'));
   r=await pR.evaluate(async()=>{routeSetCfg({key:"bogus"});try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]});return "no error"}catch(e){return {code:e.message,text:routeErrText(e)}}});
   ok(r.code==='refused'&&/key/.test(r.text)&&/Settings → Road drive times/.test(r.text)&&!/Claude page/.test(r.text),'a refused road-time request says to check the key, not "use the website"',r);
-  await pR.unroute(/openrouteservice\.org/);
+  await pR.unroute(/heigit\.org|openrouteservice\.org/);
   r=await pR.evaluate(async()=>{try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]});return "no error"}catch(e){return {code:e.message,text:routeErrText(e)}}});
   ok(r.code==='unreachable'&&!/Claude page/.test(r.text),'a truly unreachable server says so',r);
-  await pR.route(/openrouteservice\.org/,r=>r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]]}'}));
+  await pR.route(/heigit\.org|openrouteservice\.org/,r=>r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]]}'}));
   r=await pR.evaluate(async()=>{try{const j=await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]});return j.durations[0][0]}catch(e){return e.message}});
   ok(r===600,'a working key still gets road times',r);
+  // Dec 19: api.openrouteservice.org was shut down (Nov 2026); routing and lookups must go to api.heigit.org
+  await pR.unroute(/heigit\.org|openrouteservice\.org/);
+  {const urls=[];await pR.route(/heigit\.org|openrouteservice\.org/,r=>{urls.push(r.request().url());r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]],"features":[]}'})});
+   await pR.evaluate(async()=>{try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]})}catch(e){}try{await orsGeo("1 Main St, Raeford, NC")}catch(e){}});
+   ok(urls.length>=2&&urls.every(u=>u.startsWith('https://api.heigit.org/'))&&urls.some(u=>u.startsWith('https://api.heigit.org/openrouteservice/v2/matrix/driving-car'))&&urls.some(u=>u.startsWith('https://api.heigit.org/pelias/v1/search?')),'OpenRouteService requests go to api.heigit.org (old address shut down Nov 2026)',urls);
+   await pR.unroute(/heigit\.org|openrouteservice\.org/);
+   await pR.route(/heigit\.org/,r=>r.fulfill({status:403,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"error": "Access to this API has been disallowed"}'}));
+   const bk=await pR.evaluate(async()=>{try{await ors("/v2/matrix/driving-car",{locations:[[0,0],[1,1]]});return "no error"}catch(e){return e.message}});
+   ok(bk==='badkey','a wrong key on api.heigit.org (403 "Access to this API has been disallowed", with CORS headers) is called a wrong key, not the daily limit',bk);
+   await pR.unroute(/heigit\.org|openrouteservice\.org/);}
+  await pR.route(/heigit\.org|openrouteservice\.org/,r=>r.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},contentType:'application/json',body:'{"durations":[[600]],"distances":[[9]]}'}));
   r=await pR.evaluate(()=>{window.claude={use:async()=>null};return orsWhyFailed()});
   ok(r==='blocked','on the shared Claude page the reason is "blocked"',r);
   r=await pR.evaluate(()=>{delete window.claude;loadSample();solve();routeLastErr=routeErrText(new Error("refused"));render();return !!document.querySelector('#step3 .warn [data-act=goRoute]')});
@@ -538,7 +549,7 @@ END:VCALENDAR`;
         return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify(out)})}
       calls.route++;calls.routeBody=body;calls.routeMask=r.request().headers()['x-goog-fieldmask'];return r.fulfill({status:200,headers:CORS,contentType:'application/json',body:JSON.stringify({routes:[{duration:"1200s",distanceMeters:32186,polyline:{encodedPolyline:"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}]})});
     });
-    await pG.route(/openrouteservice\.org/,r=>{if(r.request().method()==='POST')calls.ors++;r.abort()});
+    await pG.route(/heigit\.org|openrouteservice\.org/,r=>{if(r.request().method()==='POST')calls.ors++;r.abort()});
     await pG.route(/nominatim\.openstreetmap\.org/,r=>r.fulfill({status:200,headers:CORS,contentType:'application/json',body:'[]'}));
     await pG.evaluate(()=>{loadSample();routeSetCfg({key:"ORSKEY"});tab="settings";render()});
     ok(await pG.locator('#googleCard').count()===1,'Settings has a Google Maps card');
@@ -702,7 +713,7 @@ END:VCALENDAR`;
     const pM=await open();await closeModalIfAny(pM);
     const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST, GET, OPTIONS'};
     const seen={dirs:0,route:0,mask:''};
-    await pM.route(/openrouteservice\.org/,r=>{
+    await pM.route(/heigit\.org|openrouteservice\.org/,r=>{
       if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:CORS});
       const u=r.request().url(),b=JSON.parse(r.request().postData()||'{}');
       if(/directions/.test(u)){seen.dirs++;const [a,z]=b.coordinates;
